@@ -743,5 +743,30 @@ else
     bad "release token: in a child's environment: $(sort "$EW/calls" | tr '\n' ' ')$(tail -n 1 "$EW/err")"
 fi
 
+# release token, workflow side: the Release step's fetch of module-ci.sh runs without RELEASE_TOKEN,
+# module-ci.sh still gets it. Real: the Release step's run block, cut from the workflow; stubbed:
+# curl and bash, which record whether RELEASE_TOKEN is in their environment.
+SW="$S/release-step"; mkdir -p "$SW/bin"
+awk '/- name: Release/ { r = 1; next }
+     r && !on && /^ *run: \|/ { match($0, /^ */); ind = RLENGTH + 2; on = 1; next }
+     on && /^ *$/ { print ""; next }
+     on { if (match($0, /^ */) && RLENGTH >= ind) { print substr($0, ind + 1); next } exit }' \
+    "$ROOT/.forgejo/workflows/module-release.yml" > "$SW/step.sh"
+for t in curl bash; do
+    printf '#!/bin/sh\nif [ -n "${RELEASE_TOKEN+x}" ]; then echo "%s token-in-env"; else echo "%s clean"; fi >> "%s"\n' "$t" "$t" "$SW/calls" > "$SW/bin/$t"
+    chmod 755 "$SW/bin/$t"
+done
+REALBASH="$(command -v bash)"
+: > "$SW/calls"
+if ! grep -q 'module-ci.sh release' "$SW/step.sh"; then
+    bad "release token: the Release step's run block was not found in the workflow"
+elif (cd "$SW" && env PATH="$SW/bin:$PATH" RELEASE_TOKEN=made-up-token SERVER_URL=https://forge.invalid \
+        REPOSITORY=example/mod BASE_SHA=0123 RUN_NUMBER=7 "$REALBASH" -e step.sh) > "$SW/step.err" 2>&1 \
+    && [ "$(tr '\n' ' ' < "$SW/calls")" = "curl clean bash token-in-env " ]; then
+    ok "release token: the Release step fetches module-ci.sh without RELEASE_TOKEN, the script gets it"
+else
+    bad "release token: Release step children: $(tr '\n' ' ' < "$SW/calls") $(tail -n 1 "$SW/step.err")"
+fi
+
 echo
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi
