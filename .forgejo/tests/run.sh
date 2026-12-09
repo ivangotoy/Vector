@@ -499,7 +499,7 @@ build_link_case out-link 'cp "$OUT/module.zip" "$T.dir/"; mv "$OUT" "$T.moved"; 
 build_link_case desc-hardlink 'ln "$T" "$OUT/desc"'
 build_link_case upstream-desc-hardlink 'ln "$T" "$OUT/upstream-desc"'
 build_link_case module-zip-hardlink 'rm "$OUT/module.zip"; ln "$T" "$OUT/module.zip"'
-# the release step reads src, desc, module.zip and merge.bundle from OUT through regular():
+# the release step reads desc and module.zip from OUT through regular():
 # cut from module-ci.sh with what it calls
 RG="$S/release-regular"; mkdir -p "$RG"
 {
@@ -531,21 +531,44 @@ if [ "$rc" != 0 ] && [ "$rc" != 99 ] && grep -q "ERROR: upstream branch 'renamed
 else
     bad "build step: unfetchable upstream branch (rc=$rc): $(tail -n 1 "$w/out.log")"
 fi
-# the release step's fetch, cut from module-ci.sh with its error branch
-RF="$S/release-fetch"; mkdir -p "$RF"
-{
-    echo 'set -euo pipefail'
-    sed -n '/^die() {/p' "$ROOT/.forgejo/module-ci.sh"
-    printf 'UPSTREAM_URL=%q UPSTREAM_BRANCH=renamed BASE_SHA=0123456789abcdef0123456789abcdef01234567\n' "file://$UPS"
-    awk '/^    git fetch -q "\$UPSTREAM_URL" "\$UPSTREAM_BRANCH"/ { print; getline; if ($0 ~ /^ +\|\| die/) print; exit }' "$ROOT/.forgejo/module-ci.sh"
-    echo 'echo "fetched"'
-} > "$RF/fetch.sh"
-git -C "$RF" init -q repo
-if grep -q 'git fetch -q "$UPSTREAM_URL"' "$RF/fetch.sh" && ! (cd "$RF/repo" && bash "$RF/fetch.sh") > "$RF/out" 2>&1 \
-    && grep -q "ERROR: upstream branch 'renamed' of file://.* cannot be fetched: check UPSTREAM_BRANCH" "$RF/out"; then
-    ok "release step: an upstream branch that cannot be fetched is named"
-else
-    bad "release step: unfetchable upstream branch: $(tail -n 1 "$RF/out" 2>/dev/null)"
+# Upstream code is released only after it was merged (and reviewed) in main: the build step
+# merges nothing. Upstream is a local bare repo; the workspace is built on its first commit.
+# Upstream at that commit builds; one more upstream commit stops the build before anything is
+# built, and nothing of upstream's lands in the workspace.
+UP3="$BW/upstream3.git"; git init -q --bare "$UP3"
+git -C "$BW" init -q upstream3-seed
+(cd "$BW/upstream3-seed" && echo base > base.txt && git add base.txt \
+    && git -c user.name=t -c user.email=t@example.invalid commit -qm seed && git push -q "$UP3" HEAD:refs/heads/master)
+up_case() {
+    local name="$1" w="$BW/$1"
+    git clone -q "$UP3" "$w" && mkdir -p "$w/.forgejo"
+    cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+    printf 'UPSTREAM_URL=%q\nUPSTREAM_BRANCH=master\nbuild() { echo zip > "$OUT/module.zip"; }\n' "file://$UP3" > "$w/.forgejo/module-ci.conf"
+    (cd "$w" && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm fork)
+}
+up_case upstream-merged
+build_step "$BW/upstream-merged"
+if [ "$rc" != 99 ]; then
+    w="$BW/upstream-merged"
+    if [ "$rc" = 0 ] && [ -f "$w/.ci-out/module.zip" ] && [ ! -e "$w/.ci-out/merge.bundle" ]; then
+        ok "build step: upstream already in the dispatched commit builds"
+    else
+        bad "build step: upstream already merged (rc=$rc): $(tail -n 1 "$w/out.log")"
+    fi
+fi
+up_case upstream-ahead
+(cd "$BW/upstream3-seed" && echo new > upstream-only.txt && git add upstream-only.txt \
+    && git -c user.name=t -c user.email=t@example.invalid commit -qm ahead && git push -q "$UP3" HEAD:refs/heads/master)
+w="$BW/upstream-ahead"; base3="$(git -C "$w" rev-parse HEAD)"
+build_step "$w"
+if [ "$rc" != 99 ]; then
+    if [ "$rc" != 0 ] && grep -q "ERROR: upstream has new commits: merge and review them in main first (master " "$w/out.log" \
+        && [ ! -e "$w/.ci-out/module.zip" ] && [ ! -e "$w/.ci-out/merge.bundle" ] && [ ! -e "$w/upstream-only.txt" ] \
+        && [ "$(git -C "$w" rev-parse HEAD)" = "$base3" ]; then
+        ok "build step: upstream commits not in the dispatched commit stop the build, nothing merged or built"
+    else
+        bad "build step: upstream ahead was not refused (rc=$rc, HEAD $(git -C "$w" rev-parse --short HEAD)): $(tail -n 1 "$w/out.log")"
+    fi
 fi
 
 # After the kill the build step waits until no thread of the build uid is left: a fake /proc, each
