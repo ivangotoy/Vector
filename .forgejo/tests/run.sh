@@ -736,9 +736,9 @@ done
 : > "$EW/calls"
 if ! grep -q '^git_auth() {' "$EW/env.sh" || ! grep -q '^api() {' "$EW/env.sh"; then
     bad "release token: RELEASE_TOKEN check, api() or git_auth() not found in module-ci.sh"
-elif env -u FORGEJO_TOKEN -u GITHUB_TOKEN PATH="$EW/bin:$PATH" TMPDIR="$EW" CALLS="$EW/calls" RELEASE_TOKEN=made-up-token RUN_NUMBER=7 bash "$EW/env.sh" > "$EW/err" 2>&1 \
+elif env PATH="$EW/bin:$PATH" TMPDIR="$EW" FORGEJO_TOKEN="$(printf 'fixture-%s' forge)" GITHUB_TOKEN="$(printf 'fixture-%s' gh)" CALLS="$EW/calls" RELEASE_TOKEN=made-up-token RUN_NUMBER=7 bash "$EW/env.sh" > "$EW/err" 2>&1 \
     && [ "$(sort "$EW/calls" | tr '\n' ' ')" = "curl clean git clean python3 clean " ]; then
-    ok "release token: curl, git and python3 run without RELEASE_TOKEN in their environment"
+    ok "release token: curl, git and python3 run without RELEASE_TOKEN, FORGEJO_TOKEN or GITHUB_TOKEN in their environment"
 else
     bad "release token: in a child's environment: $(sort "$EW/calls" | tr '\n' ' ')$(tail -n 1 "$EW/err")"
 fi
