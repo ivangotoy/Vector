@@ -680,5 +680,33 @@ keys = dict(re.findall(r"^\s+([\w-]+):\s*(\S+)\s*$", block, re.M))
 sys.exit(0 if keys.get("group") and keys.get("cancel-in-progress") == "false" else 1)
 PY
 
+# release token (module-ci.sh release): a shell variable of the script only, never in the
+# environment of a child. Real: the statements from the RELEASE_TOKEN check through git_auth(),
+# cut from module-ci.sh, then api(), git_auth() and a python3 call; stubbed: curl and git, which
+# record whether RELEASE_TOKEN is in their environment.
+EW="$S/release-env"; mkdir -p "$EW/bin"
+{
+    echo 'set -euo pipefail'
+    echo 'SERVER_URL=https://forge.example REPOSITORY=owner/repo'
+    awk '/^: "\$\{RELEASE_TOKEN:\?\}"/ { on = 1 } on { print } on && /^git_auth\(\) \{/ { g = 1 } g && /^}$/ { exit }' \
+        "$ROOT/.forgejo/module-ci.sh"
+    echo 'api GET /releases > /dev/null'
+    echo 'git_auth version > /dev/null'
+    echo 'python3 -I -c "import os; print(\"python3\", \"token-in-env\" if \"RELEASE_TOKEN\" in os.environ else \"clean\")" >> "$CALLS"'
+} > "$EW/env.sh"
+for t in curl git; do
+    printf '#!/bin/sh\nif [ -n "${RELEASE_TOKEN+x}" ]; then echo "%s token-in-env"; else echo "%s clean"; fi >> "$CALLS"\n' "$t" "$t" > "$EW/bin/$t"
+    chmod 755 "$EW/bin/$t"
+done
+: > "$EW/calls"
+if ! grep -q '^git_auth() {' "$EW/env.sh" || ! grep -q '^api() {' "$EW/env.sh"; then
+    bad "release token: RELEASE_TOKEN check, api() or git_auth() not found in module-ci.sh"
+elif env PATH="$EW/bin:$PATH" TMPDIR="$EW" CALLS="$EW/calls" RELEASE_TOKEN=made-up-token RUN_NUMBER=7 bash "$EW/env.sh" > "$EW/err" 2>&1 \
+    && [ "$(sort "$EW/calls" | tr '\n' ' ')" = "curl clean git clean python3 clean " ]; then
+    ok "release token: curl, git and python3 run without RELEASE_TOKEN in their environment"
+else
+    bad "release token: in a child's environment: $(sort "$EW/calls" | tr '\n' ' ')$(tail -n 1 "$EW/err")"
+fi
+
 echo
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi
