@@ -20,7 +20,8 @@ bad() { printf 'FAIL %s\n' "$*"; fails=$((fails + 1)); }
 expect() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3 (got '$1', want '$2')"; fi; }
 
 mkdir -p "$S/bin"
-printf '#!/bin/sh\n[ "$1" = fetch ] && exit 0\nexec %s "$@"\n' "$(command -v git)" > "$S/bin/git"
+# STUB_FETCH_TAG: the fetch brings that one tag (as `git fetch --tags <upstream>` would)
+printf '#!/bin/sh\nif [ "$1" = fetch ]; then [ -n "${STUB_FETCH_TAG:-}" ] && exec %s tag "$STUB_FETCH_TAG"; exit 0; fi\nexec %s "$@"\n' "$(command -v git)" "$(command -v git)" > "$S/bin/git"
 chmod +x "$S/bin/git"
 printf 'not-a-real-keystore\n' > "$S/key.expected"
 
@@ -76,6 +77,17 @@ mktree gradlefail
 if run_build gradlefail https://forge.example STUB_GRADLE_FAIL=1; then bad "failing Gradle not reported"; else ok "failing Gradle fails the build"; fi
 expect "$(cat "$S/gradlefail/probe/mode" 2>/dev/null)" 600 "keystore mode on the failing build"
 [ ! -e "$S/gradlefail/.ci-home/key.jks" ] && ok "keystore removed after a failed build" || bad "keystore left after a failed build"
+
+# the newest upstream tag becomes versionName and a C string define: a name that is not a plain
+# version (git accepts quotes and parentheses in a tag) stops build() before Gradle runs
+git check-ref-format 'refs/tags/v2.3",(0),"' && ok "git accepts a tag name with a quote" || bad "git refuses the quoted tag name"
+mktree badtag
+if run_build badtag https://forge.example 'STUB_FETCH_TAG=v2.3",(0),"'; then bad "a quoted newest tag was built"
+elif grep -q 'is not a plain version name' "$S/badtag/out.log" && [ ! -e "$S/badtag/probe/args" ]; then ok "a quoted newest tag stops build() before Gradle"
+else bad "quoted newest tag: $(tail -n 1 "$S/badtag/out.log")"; fi
+mktree goodtag
+if run_build goodtag https://forge.example STUB_FETCH_TAG=v9.9-rc.1 && [ -e "$S/goodtag/probe/args" ]; then ok "a plain newest tag builds"
+else bad "plain newest tag: $(tail -n 1 "$S/goodtag/out.log")"; fi
 
 mktree notfound
 sed -i "s|releases?per_page=|releases?per_page=0+|" "$S/notfound/$KT"
