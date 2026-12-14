@@ -1,5 +1,24 @@
 [
   {
+    "id": 3448,
+    "tag_name": "v2.2-3448-36d58efa-ivangotoy-Vector-ci19",
+    "name": "Vector v2.2 (3448-36d58efa-ivangotoy-Vector)-ci19",
+    "prerelease": false,
+    "target_commitish": "36d58efa608fa3e119788b07242f6fd88584aa11",
+    "published_at": "2026-12-14T21:18:42Z",
+    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3448-36d58efa-ivangotoy-Vector-ci19",
+    "body": "Built by [module-release #19](https://git.digtvbg.com/ivangotoy/Vector/actions/runs/19) from [36d58efa608f](https://git.digtvbg.com/ivangotoy/Vector/commit/36d58efa608fa3e119788b07242f6fd88584aa11) (JingMatrix/Vector@master 7afa2b83a37c).\nversionCode 3448\nsha256 f5092e43d0da8902b43484058da4c7229b4d537018aa33bd0af1bea989bbe4da  `Vector-v2.2-3448-36d58efa-ivangotoy-Vector-ci19.zip`\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json\n\nChanges since `v2.2-3431-b6a18b01-ivangotoy-Vector-ci16`:\n- build: verify every Gradle dependency against a pinned sha256 (AD13) ([36d58efa](https://git.digtvbg.com/ivangotoy/Vector/commit/36d58efa608fa3e119788b07242f6fd88584aa11))\n- tests: ktfmt the four test files this fork added ([9e52877f](https://git.digtvbg.com/ivangotoy/Vector/commit/9e52877f55fc1c1c800e8cafcaed9f82a9fbc5b4))\n- docs: say in the README where this fork releases and updates from ([2ab41c35](https://git.digtvbg.com/ivangotoy/Vector/commit/2ab41c355659388bfea238afd82eb78863c000ea))\n- tests: render the release change list and store the full body in the feed ([647f0efc](https://git.digtvbg.com/ivangotoy/Vector/commit/647f0efc6711d909db219f7a24edd59ebbbd778d))\n- ci: run the offline release-pipeline checks on every push to main ([d9c75a69](https://git.digtvbg.com/ivangotoy/Vector/commit/d9c75a694655cdb5ef39c8c40f3e9b95070f9e8c))\n- i18n: translate the four English-only fork strings into every locale ([945b83e2](https://git.digtvbg.com/ivangotoy/Vector/commit/945b83e23db6c153c388cf71c7f12c143a5c8062))\n- release: list the commits since the newest release in the release notes ([ecbca611](https://git.digtvbg.com/ivangotoy/Vector/commit/ecbca611bd90775936a3ab2a88bce7552134ff31))\n- release: link the run and the fork commit in the release body to this forge ([6ca0bd4c](https://git.digtvbg.com/ivangotoy/Vector/commit/6ca0bd4c9420f3c7e9372daea886c6f618f541f2))\n- build: pin the Gradle distribution's sha256 in the wrapper ([12e10a1f](https://git.digtvbg.com/ivangotoy/Vector/commit/12e10a1f660e4e613eb33f357c9cbec98ec6cdd4))\n- release: drop environment entries whose names are no shell identifier ([a195f05b](https://git.digtvbg.com/ivangotoy/Vector/commit/a195f05b771bc4f7fed05818db5b1d87a97a58d1))\n- release: keep the forge's automatic token out of module-ci.sh's children ([c3df1ad3](https://git.digtvbg.com/ivangotoy/Vector/commit/c3df1ad377124da038a95a96ce2af34a798e5fc1))\n- release: fetch module-ci.sh without the forge token in curl's environment ([35e6a3d7](https://git.digtvbg.com/ivangotoy/Vector/commit/35e6a3d711c763952908d7239dc91d85affc8e7f))\n- release: fetch module-ci.sh without the release token in curl's environment ([323b494f](https://git.digtvbg.com/ivangotoy/Vector/commit/323b494ff98e015165ef8e69669e9a3f4f199556))\n- module-ci.conf: refuse a newest upstream tag that is not a plain version name ([4f8a1593](https://git.digtvbg.com/ivangotoy/Vector/commit/4f8a15930e366f1e3e76d102d055c0e36b2d24ea))\n- release: stop on unmerged upstream commits instead of merging them at run time ([c7198b3f](https://git.digtvbg.com/ivangotoy/Vector/commit/c7198b3f96dd3ac56e5dc6b7ac818c218de0e539))\n- module-ci.sh: keep the release token out of the environment of child processes ([a0224a9e](https://git.digtvbg.com/ivangotoy/Vector/commit/a0224a9e60d7d20f38bf482de4ec2103f1719cc6))",
+    "assets": [
+      {
+        "id": 3448,
+        "name": "Vector-v2.2-3448-Release.zip",
+        "size": 7547171,
+        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3448-36d58efa-ivangotoy-Vector-ci19/Vector-v2.2-3448-36d58efa-ivangotoy-Vector-ci19.zip",
+        "digest": "sha256:f5092e43d0da8902b43484058da4c7229b4d537018aa33bd0af1bea989bbe4da"
+      }
+    ]
+  },
+  {
     "id": 3431,
     "tag_name": "v2.2-3431-b6a18b01-ivangotoy-Vector-ci16",
     "name": "Vector v2.2 (3431-b6a18b01-ivangotoy-Vector)-ci16",
@@ -205,25 +224,6 @@
         "size": 7462543,
         "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3327-458cefa8-ivangotoy-Vector-ci6/Vector-v2.2-3327-458cefa8-ivangotoy-Vector-ci6.zip",
         "digest": "sha256:ffc120350c3052a26513a1b1c6ef9a48753317d5e0687684c32835d7ee05759b"
-      }
-    ]
-  },
-  {
-    "id": 3305,
-    "tag_name": "v2.2-3305-0bc2db08-ivangotoy-Vector-ci5",
-    "name": "Vector v2.2 (3305-0bc2db08-ivangotoy-Vector)-ci5",
-    "prerelease": false,
-    "target_commitish": "0bc2db084517b85a41a8b25da2a066cff1e66a62",
-    "published_at": "2026-11-20T18:44:09Z",
-    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3305-0bc2db08-ivangotoy-Vector-ci5",
-    "body": "Built by module-release #5 from 0bc2db084517 (JingMatrix/Vector@master 6f6b976e3315).\nversionCode 3305\nsha256 741f5bbf5eba6e8cd1130de3ea234819c8408367ec2265dfd66a0f972141e6cf  Vector-v2.2-3305-0bc2db08-ivangotoy-Vector-ci5.zip\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json",
-    "assets": [
-      {
-        "id": 3305,
-        "name": "Vector-v2.2-3305-Release.zip",
-        "size": 7455670,
-        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3305-0bc2db08-ivangotoy-Vector-ci5/Vector-v2.2-3305-0bc2db08-ivangotoy-Vector-ci5.zip",
-        "digest": "sha256:741f5bbf5eba6e8cd1130de3ea234819c8408367ec2265dfd66a0f972141e6cf"
       }
     ]
   }
