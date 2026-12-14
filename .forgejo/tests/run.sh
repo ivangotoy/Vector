@@ -929,8 +929,9 @@ else
 fi
 
 # --- fork strings (strings_fork.xml of manager and manager-ui): every string the fork adds is translated
-# into every locale the module has (each values-<locale> with a strings.xml), with the same format
-# arguments, and none is marked translatable="false".
+# into every locale the module has (each values-<locale> with a strings*.xml besides strings_fork.xml:
+# manager-ui's locales hold only strings_<area>.xml), with the same format arguments, and none is
+# marked translatable="false".
 python3 -I - "$ROOT" > "$S/fork-strings.out" <<'PY' || true
 import pathlib, re, sys
 import xml.etree.ElementTree as ET
@@ -941,7 +942,8 @@ for mod in ("manager", "manager-ui"):
     base = {e.get("name"): e for e in ET.parse(res / "values/strings_fork.xml").getroot().iter("string")}
     marked = sorted(n for n, e in base.items() if e.get("translatable") == "false")
     print("%s marked %s" % (mod, " ".join(marked) or "none"))
-    for loc in sorted(d for d in res.glob("values-*") if (d / "strings.xml").is_file()):
+    locales = (d for d in res.glob("values-*") if any(f.name != "strings_fork.xml" for f in d.glob("strings*.xml")))
+    for loc in sorted(locales):
         f = loc / "strings_fork.xml"
         got = {e.get("name"): e.text for e in ET.parse(f).getroot().iter("string")} if f.is_file() else {}
         missing = sorted(n for n in base if n not in got)
