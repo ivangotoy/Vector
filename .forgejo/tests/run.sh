@@ -779,5 +779,11 @@ else
     bad "release token: Release step children: $(tr '\n' ' ' < "$SW/calls") $(tail -n 1 "$SW/step.err")"
 fi
 
+# --- Gradle wrapper: the release builds with a fresh Gradle home, so every release downloads the
+# distribution; the wrapper refuses one whose sha256 differs from distributionSha256Sum.
+grep -Eq '^distributionSha256Sum=[0-9a-f]{64}$' "$ROOT/gradle/wrapper/gradle-wrapper.properties" \
+    && ok "gradle wrapper pins the distribution's sha256" \
+    || bad "gradle wrapper downloads its distribution without distributionSha256Sum"
+
 echo
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi
