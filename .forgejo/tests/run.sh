@@ -122,7 +122,7 @@ run_rf() {
     VERSION="$2" VC=3200 SRC_SHA=0123abcd0123abcd0123abcd0123abcd0123abcd
     ZIP_SHA="${RF_ZIP_SHA-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
     VERSION_CODE_OFFSET="${RF_OFFSET:-0}"  # load_conf default
-    BODY="Built by module-release #7" ZIP_SIZE=4242 ZIP_URL="https://forge.example/owner/repo/releases/download/$TAG/Vector-$TAG.zip"
+    BODY="${RF_BODY:-Built by module-release #7}" ZIP_SIZE=4242 ZIP_URL="https://forge.example/owner/repo/releases/download/$TAG/Vector-$TAG.zip"
     release_files
     printf "%s" "$RELEASE_FILES"' _ "$ROOT/.forgejo/module-ci.conf" "${2:-v9.9 (3200-0123abcd-owner-repo)-ci7}" 2>"$1/err.log")
 }
@@ -162,6 +162,16 @@ sys.exit(1 if bad else 0)
 PY
 then :; else fails=$((fails + 1)); fi
 [ -z "$(find "$S/rel/.forgejo" -name '.releases.*')" ] && ok "releases.json: no temp file left" || bad "releases.json: temp file left"
+
+# the body as the release writes it (links, code, several lines, the change list) reaches the feed as is
+RF_REAL_BODY="$(printf 'Built by [module-release #7](https://forge.example/owner/repo/actions/runs/7) from [0123abcd0123](https://forge.example/owner/repo/commit/0123abcd0123abcd0123abcd0123abcd0123abcd) (fork main).\nversionCode 3200\nsha256 %s  `Vector-v9.9-3200-0123abcd-owner-repo-ci7.zip`\nupdateJson https://forge.example/owner/repo/raw/branch/main/.forgejo/update.json\n\nChanges since `v9.9-3199-ci6`:\n- docs: a "quoted" subject\\with a backslash ([0123abcd](https://forge.example/owner/repo/commit/0123abcd0123abcd0123abcd0123abcd0123abcd))' "$(printf '0123456789abcdef%.0s' 1 2 3 4)")"
+mkdir -p "$S/rf-body/.forgejo"
+if RF_BODY="$RF_REAL_BODY" run_rf "$S/rf-body" >/dev/null \
+    && python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))[0]["body"] != sys.argv[2])' "$S/rf-body/.forgejo/releases.json" "$RF_REAL_BODY"; then
+    ok "release_files: a multi-line body with links, code and the change list is stored exactly"
+else
+    bad "release_files: release body not stored exactly ($(tail -n 1 "$S/rf-body/err.log" 2>/dev/null))"
+fi
 
 # bad data must not stop release_files() after publish: a missing, unreadable, non-list or
 # mixed feed starts over (logged), and a version without the v prefix is used whole

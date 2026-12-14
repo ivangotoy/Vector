@@ -158,4 +158,80 @@ class ReleaseMarkdownTest {
         // The upstream commit the fork was built on still links upstream.
         assertTrue(html, html.contains("${upstreamCommit}7afa2b83a37c\""))
     }
+
+    /**
+     * The change list module-ci.sh appends to that body, cut from the script and run in a made-up
+     * repository: each commit links to the fork, and a subject that names a fork commit by its
+     * short sha does not become a link to an upstream commit.
+     */
+    @Test
+    fun forkReleaseNotesLinkTheirCommitsToTheFork() {
+        val script =
+            generateSequence(File("").absoluteFile) { it.parentFile }
+                .map { File(it, ".forgejo/module-ci.sh") }
+                .first { it.isFile }
+        val repo = kotlin.io.path.createTempDirectory("release-notes").toFile()
+        try {
+            val process =
+                ProcessBuilder(
+                        "bash",
+                        "-c",
+                        """
+                        set -eu
+                        g() { git -c user.name=t -c user.email=t@example.invalid "${'$'}@"; }
+                        g init -q
+                        echo 1 > a; g add a; g commit -qm "first released"
+                        prev=${'$'}(g rev-parse HEAD)
+                        echo 2 > a; g add a; g commit -qm "release: fix the floor left by a0224a9e"
+                        echo 3 > a; g add a; g commit -qm "docs: describe the update channel"
+                        printf 'v2.2-3431-b6a18b01-example-mod-ci16\t%s\n' "${'$'}{prev:0:12}" > prev
+                        SRC_SHA=${'$'}(g rev-parse HEAD) REL=${'$'}PWD
+                        eval "${'$'}(sed -n '/^BODY="\${'$'}(printf /,/"\${'$'}UPDATE_URL")"${'$'}/p; /^CHANGES="\${'$'}(python3 /,/^\${'$'}CHANGES"${'$'}/p' "${'$'}1")"
+                        printf %s "${'$'}BODY"
+                        """
+                            .trimIndent(),
+                        "_",
+                        script.path,
+                    )
+                    .directory(repo)
+                    .apply {
+                        environment()
+                            .putAll(
+                                mapOf(
+                                    "RUN_NUMBER" to "7",
+                                    "DESC" to "JingMatrix/Vector@master 7afa2b83a37c",
+                                    "VC" to "3440",
+                                    "ZIP_SHA" to "0123456789abcdef".repeat(4),
+                                    "ZIP_NAME" to "Vector-v2.2-3440-0123abcd-example-mod-ci7.zip",
+                                    "UPDATE_URL" to
+                                        "https://forge.example/example/mod/raw/branch/main/.forgejo/update.json",
+                                    "UPDATE_JSON_PATH" to ".forgejo/update.json",
+                                    "SERVER_URL" to "https://forge.example",
+                                    "REPOSITORY" to "example/mod",
+                                ),
+                            )
+                    }
+                    .redirectErrorStream(true)
+                    .start()
+            val body = process.inputStream.bufferedReader().readText()
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS))
+            assertEquals(body, 0, process.exitValue())
+            assertTrue(body, body.contains("Changes since `v2.2-3431-b6a18b01-example-mod-ci16`:"))
+
+            val html = releaseMarkdownToHtml(body, GitHubRepository.REPO_URL)
+            val upstreamCommit = "${GitHubRepository.REPO_URL}/commit/"
+            assertFalse(html, html.contains("${upstreamCommit}b6a18b01"))
+            assertFalse(html, html.contains("${upstreamCommit}a0224a9e"))
+            assertTrue(html, html.contains("<code>release: fix the floor left by a0224a9e</code>"))
+            assertEquals(
+                html,
+                2,
+                Regex("href=\"https://forge.example/example/mod/commit/[0-9a-f]{40}\">[0-9a-f]{8}<")
+                    .findAll(html)
+                    .count(),
+            )
+        } finally {
+            repo.deleteRecursively()
+        }
+    }
 }
