@@ -412,6 +412,11 @@ else
     vf_case link 3390 pass
     vf_page link-equal 1 "[{\"id\": 12, \"tag_name\": \"v12\", \"draft\": false, \"published_at\": \"2026-01-02T10:00:00Z\", \"body\": \"$lb\"}]"
     vf_case link-equal 3384 fail "does not exceed 3384"
+    expect "$(cat "$VF/above/rel/prev" 2>/dev/null)" "$(printf 'v12\t0123456789ab')" \
+        "versionCode floor: newest release's commit read from a bare \"from <sha12>\" body"
+    expect "$(cat "$VF/link/rel/prev" 2>/dev/null)" "$(printf 'v12\t0123456789abcdef0123456789abcdef01234567')" \
+        "versionCode floor: newest release's commit read from a linked \"from [<sha12>](...)\" body"
+    expect "$(cat "$VF/noline/rel/prev" 2>/dev/null)" "" "versionCode floor: a body with no commit records none"
     floor_line=$(grep -n '^# The versionCode is the commit count' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
     draft_line=$(grep -n '^DRAFT_REQUESTED=1$' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
     [ "${floor_line:-0}" -gt 0 ] && [ "$floor_line" -lt "${draft_line:-0}" ] \
@@ -436,6 +441,50 @@ expect "$(sed -n 3p "$RB/body")" "sha256 $(printf '0123456789abcdef%.0s' 1 2 3 4
     "release body: the zip name is code"
 grep -qx 'versionCode 3440' "$RB/body" && ok "release body: versionCode on a line of its own" \
     || bad "release body: no versionCode line ($(head -c 300 "$RB/body" "$RB/err" | tr '\n' ' '))"
+
+# --- release notes (module-ci.sh release): "Changes since <tag>" lists the first-parent commits of main
+# from the newest release's commit to this one, without merges, the side branch a merge brought in or
+# commits that touch only the feed files, at most 30, each linked to this forge. Real: the BODY and
+# CHANGES assignments cut from module-ci.sh, run in a fixture repository.
+RN="$S/release-notes"; mkdir -p "$RN"
+sed -n '/^BODY="\$(printf /,/"\$UPDATE_URL")"$/p; /^CHANGES="\$(python3 /,/^\$CHANGES"$/p' "$ROOT/.forgejo/module-ci.sh" > "$RN/notes.sh"
+rn_git() { git -C "$RN/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
+rn_commit() { mkdir -p "$RN/repo/$(dirname "$1")"; echo "$RANDOM $2" >> "$RN/repo/$1"; rn_git add -- "$1"; rn_git commit -qm "$2"; }
+git init -q -b main "$RN/repo"
+rn_commit src/a.txt "first released"; RN_PREV="$(rn_git rev-parse HEAD)"
+rn_commit src/b.txt "release: fix the floor left by a0224a9e"
+rn_commit .forgejo/update.json "update.json: v9.9-ci1 (versionCode 3440)"
+echo '[]' > "$RN/repo/.forgejo/releases.json"; rn_git add -- .forgejo/releases.json; rn_git commit -qm "update.json: feed only"
+rn_git checkout -q -b side; rn_commit src/side.txt "side branch commit"; rn_git checkout -q main
+rn_git merge -q --no-ff -m "Merge upstream" side
+rn_commit README.md "docs: describe the update channel (#12)"
+rn_notes() {  # rn_notes <prev file content or -> <src>
+    rm -f "$RN/prev"; [ "$1" = - ] || printf '%s\n' "$1" > "$RN/prev"
+    (cd "$RN/repo" && RUN_NUMBER=7 SRC_SHA="$2" DESC='fork main' VC=3440 ZIP_SHA=x ZIP_NAME=y.zip \
+        UPDATE_URL=https://forge.invalid/example/mod/raw/branch/main/.forgejo/update.json \
+        SERVER_URL=https://forge.invalid REPOSITORY=example/mod REL="$RN" UPDATE_JSON_PATH=.forgejo/update.json \
+        bash -c 'set -euo pipefail; . "$1"; printf "%s\n" "$BODY"' _ "$RN/notes.sh") > "$RN/body" 2> "$RN/err" || true
+}
+RN_HEAD="$(rn_git rev-parse HEAD)"; RN_B="$(rn_git log -1 --format=%H --grep='fix the floor')"
+rn_notes "$(printf 'v9.9-3439-ci6\t%s' "${RN_PREV:0:12}")" "$RN_HEAD"
+if [ "$(sed -n '5,$p' "$RN/body")" = "$(printf '\nChanges since `v9.9-3439-ci6`:\n- docs: describe the update channel (#12) ([%s](https://forge.invalid/example/mod/commit/%s))\n- `release: fix the floor left by a0224a9e` ([%s](https://forge.invalid/example/mod/commit/%s))' \
+        "${RN_HEAD:0:8}" "$RN_HEAD" "${RN_B:0:8}" "$RN_B")" ] && grep -qx 'versionCode 3440' "$RN/body"; then
+    ok "release notes: first-parent commits since the newest release, linked, feed-only commits, merges and side branches left out"
+else
+    bad "release notes: $(tr '\n' '|' < "$RN/body") $(tr '\n' ' ' < "$RN/err")"
+fi
+rn_notes "$(printf 'v9.9-3439-ci6\t%s' "$RN_PREV")" "$RN_HEAD"
+grep -qF -- "- docs: describe the update channel (#12) ([${RN_HEAD:0:8}]" "$RN/body" \
+    && ok "release notes: a full commit sha (linked body) works as well" || bad "release notes: full sha: $(tr '\n' '|' < "$RN/body")"
+rn_notes - "$RN_HEAD"
+[ "$(wc -l < "$RN/body")" = 4 ] && ok "release notes: no recorded commit, no list" || bad "release notes: list without a commit: $(tr '\n' '|' < "$RN/body")"
+rn_notes "$(printf 'v9.9-3439-ci6\t%s' "$RN_HEAD")" "$RN_PREV"
+[ "$(wc -l < "$RN/body")" = 4 ] && ok "release notes: a recorded commit that is not in this one's history: no list" \
+    || bad "release notes: unrelated base: $(tr '\n' '|' < "$RN/body")"
+for i in $(seq 1 33); do rn_commit "src/n$i.txt" "change $i"; done
+rn_notes "$(printf 'v9.9-3439-ci6\t%s' "$RN_PREV")" "$(rn_git rev-parse HEAD)"
+[ "$(grep -c '^- ' "$RN/body")" = 31 ] && grep -qx -- '- ... and 5 more' "$RN/body" \
+    && ok "release notes: at most 30 commits, then a count of the rest" || bad "release notes: cap: $(grep -c '^- ' "$RN/body") rows"
 
 # --- build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv, kill and chown are stubs. A kill is only ever recorded, never run, not

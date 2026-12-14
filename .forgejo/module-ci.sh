@@ -6,6 +6,9 @@
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
 #                                   publish -> commit update.json
+#                                   The release body names the run, the commit, the versionCode,
+#                                   the zip's sha256 and the commits of main since the newest
+#                                   release ("Changes since <tag>", first parent, feed commits left out)
 # The release step runs this script and the config as fetched from the dispatched
 # commit, never the copies in the build workspace. A failure before publish
 # deletes the draft once the forge confirms it is still one (a lost reply to the
@@ -236,14 +239,23 @@ while :; do
     case "$count" in 0) break ;; x) die "release list page $page is not a list" ;; esac
     page=$((page + 1))
 done
+rm -f "$REL/prev"
 NEWEST_VC="$(python3 -I - "$REL"/releases-*.json <<'PY'
-import datetime, json, re, sys
+import datetime, json, os, re, sys
 rels = [r for p in sys.argv[1:] for r in json.load(open(p))]
 pub = [r for r in rels if isinstance(r, dict) and not r.get("draft")]
 if not pub:
     sys.exit(0)
 when = lambda r: (datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")), r["id"])
 newest = max(pub, key=when)
+# the commit the newest release was built from, for "Changes since" below: "from <sha12>" (older
+# bodies) or "from [<sha12>](<forge>/commit/<sha>)"; none recorded = no list
+src = re.search(r"^Built by \[?module-release #[0-9]+(?:\]\([^)\s]*\))? from "
+                r"(?:\[[0-9a-f]{7,40}\]\([^)\s]*/commit/([0-9a-f]{40})\)|([0-9a-f]{7,40})\b)",
+                newest.get("body") or "", re.M)
+with open(os.path.join(os.path.dirname(sys.argv[1]), "prev"), "w") as f:
+    if src:
+        f.write("%s\t%s\n" % (newest.get("tag_name") or "", src.group(1) or src.group(2)))
 m = re.search(r"^versionCode ([0-9]+)\r?$", newest.get("body") or "", re.M)
 if not m:
     sys.exit(f"newest release {newest.get('tag_name')} records no versionCode line")
@@ -347,6 +359,42 @@ trap cleanup EXIT
 BODY="$(printf 'Built by [module-release #%s](%s) from [%s](%s) (%s).\nversionCode %s\nsha256 %s  `%s`\nupdateJson %s' \
     "$RUN_NUMBER" "$SERVER_URL/$REPOSITORY/actions/runs/$RUN_NUMBER" "${SRC_SHA:0:12}" "$SERVER_URL/$REPOSITORY/commit/$SRC_SHA" \
     "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL")"
+# What changed since the newest release: the first-parent commits of main from its commit to this
+# one, leaving out commits that touch only the feed files a release commits (update.json and
+# releases.json), at most 30. Commits are links to this forge; a subject with a sha-like word is
+# code, so the manager does not link that word to an upstream commit. No list when the newest
+# release records no commit, or that commit is not in this one's history.
+CHANGES="$(python3 -I - "$REL/prev" "$SRC_SHA" "$SERVER_URL/$REPOSITORY" "$UPDATE_JSON_PATH" .forgejo/releases.json <<'PY'
+import re, subprocess, sys
+prev_file, src, base, *feeds = sys.argv[1:]
+try:
+    tag, prev = open(prev_file).read().rstrip("\n").split("\t")
+except (OSError, ValueError):
+    sys.exit(0)
+git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
+r = git("rev-parse", "--verify", "-q", prev + "^{commit}")
+if r.returncode or git("merge-base", "--is-ancestor", r.stdout.strip(), src).returncode:
+    sys.exit(0)
+log = git("log", "--first-parent", "--no-merges", "--format=%H%x00%s", r.stdout.strip() + ".." + src,
+          "--", ".", *(":(exclude)" + f for f in feeds))
+if log.returncode:
+    sys.exit(0)
+rows = [l.split("\0", 1) for l in log.stdout.splitlines() if "\0" in l]
+if not rows:
+    sys.exit(0)
+out = ["Changes since `%s`:" % tag.replace("`", "'")]
+for full, subject in rows[:30]:
+    if re.search(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", subject):
+        subject = "`%s`" % subject.replace("`", "'")
+    out.append("- %s ([%s](%s/commit/%s))" % (subject, full[:8], base, full))
+if len(rows) > 30:
+    out.append("- ... and %d more" % (len(rows) - 30))
+print("\n".join(out))
+PY
+)" || CHANGES=""
+[ -z "$CHANGES" ] || BODY="$BODY
+
+$CHANGES"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"
