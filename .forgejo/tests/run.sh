@@ -955,6 +955,17 @@ else
     bad "fork strings: $(head -n 6 "$S/fork-strings.out" | tr '\n' ';') ($(wc -l < "$S/fork-strings.out") lines)"
 fi
 
+# --- README.md (packaged into the zip): a "This fork" section after upstream's text names where the
+# fork releases and where the module and the manager look for updates.
+python3 -I - "$ROOT/README.md" <<'PY' && ok "README: \"This fork\" section names the releases, update.json and releases.json" \
+    || bad "README: no \"This fork\" section after upstream's License naming the releases and both feeds"
+import re, sys
+t = open(sys.argv[1]).read()
+lic, sec = t.find("\n### License\n"), t.find("\n## This fork\n")
+body = t[sec:].split("\n## ", 2)[1] if sec >= 0 else ""
+sys.exit(0 if 0 <= lic < sec and all(w in body for w in ("/releases", "`.forgejo/update.json`", "`.forgejo/releases.json`", "/issues")) else 1)
+PY
+
 # --- Gradle wrapper: the release builds with a fresh Gradle home, so every release downloads the
 # distribution; the wrapper refuses one whose sha256 differs from distributionSha256Sum.
 grep -Eq '^distributionSha256Sum=[0-9a-f]{64}$' "$ROOT/gradle/wrapper/gradle-wrapper.properties" \

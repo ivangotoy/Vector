@@ -119,6 +119,15 @@ This project is made possible by the following open-source contributions:
 
 Vector is licensed under the [GNU General Public License v3](http://www.gnu.org/copyleft/gpl.html).
 
+## This fork
+
+This repository is a fork of [JingMatrix/Vector](https://github.com/JingMatrix/Vector) that builds and releases the module on its own forge. Upstream `master` is merged into `main` here, and each release is built from `main`.
+
+- **Releases:** [git.digtvbg.com/ivangotoy/Vector/releases](https://git.digtvbg.com/ivangotoy/Vector/releases). The zip is named `Vector-v<version>-<versionCode>-<commit>-ivangotoy-Vector-ci<run>.zip`: `<versionCode>` is the commit count of `main`, `<commit>` the commit it was built from and `<run>` the number of the release run, which other workflows of this repository also count, so it is not consecutive.
+- **Updates:** the module's `updateJson` points at `.forgejo/update.json` in this repository, so the root manager offers this fork's releases. The Vector manager's framework update page reads `.forgejo/releases.json`; each release's notes list the commits of `main` since the previous release.
+- **Upstream builds:** the releases and `canary-<versionCode>` prereleases in the table above are built and published by upstream and update from upstream.
+- **Issues** with this fork's builds: [git.digtvbg.com/ivangotoy/Vector/issues](https://git.digtvbg.com/ivangotoy/Vector/issues).
+
 ## More KernelSU modules
 
 Check out my other great KernelSU modules here: https://git.digtvbg.com/explore/repos?q=kernelsu-module&topic=1
