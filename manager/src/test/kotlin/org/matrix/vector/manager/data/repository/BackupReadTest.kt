@@ -22,7 +22,7 @@ class BackupReadTest {
                     """[{"packageName":"com.example.app","userId":0}]}]""" +
                     " ".repeat(padding) +
                     "}")
-                .toByteArray()
+                .toByteArray(),
         )
 
     @Test

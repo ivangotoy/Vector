@@ -55,7 +55,7 @@ class GitHubRepositoryTest {
                         .apply { if (link != null) header("Link", link) }
                         .body(body.toByteArray().toResponseBody())
                         .build()
-                }
+                },
             )
             .build()
 

@@ -42,7 +42,7 @@ class FrameworkUpdateRepositoryTest {
                         .message("fixture")
                         .body((if (found) releases else "").toByteArray().toResponseBody())
                         .build()
-                }
+                },
             )
             .build()
 
