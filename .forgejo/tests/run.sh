@@ -972,5 +972,23 @@ grep -Eq '^distributionSha256Sum=[0-9a-f]{64}$' "$ROOT/gradle/wrapper/gradle-wra
     && ok "gradle wrapper pins the distribution's sha256" \
     || bad "gradle wrapper downloads its distribution without distributionSha256Sum"
 
+# --- Gradle dependency verification: every dependency the release build, its tests and the
+# ktfmt/lint checks resolve is pinned by sha256 in gradle/verification-metadata.xml (signatures off).
+python3 -I - "$ROOT/gradle/verification-metadata.xml" <<'PY' && ok "gradle verification metadata pins dependencies by sha256" \
+    || bad "no gradle/verification-metadata.xml pinning dependencies by sha256 with metadata verification on"
+import sys, xml.etree.ElementTree as ET
+n = "{https://schema.gradle.org/dependency-verification}"
+try:
+    r = ET.parse(sys.argv[1]).getroot()
+except (OSError, ET.ParseError):
+    sys.exit(1)
+c = r.find(n + "configuration")
+on = lambda k: c is not None and (c.findtext(n + k) or "").strip()
+groups = {e.get("group") for e in r.iter(n + "component")}
+need = {"com.android.tools.build", "com.android.tools.lint", "com.android.tools.smali", "org.jetbrains.kotlinx"}
+sys.exit(0 if on("verify-metadata") == "true" and on("verify-signatures") == "false"
+         and need <= groups and len(list(r.iter(n + "sha256"))) > 100 else 1)
+PY
+
 echo
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi
