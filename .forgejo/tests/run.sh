@@ -406,12 +406,36 @@ else
     grep -q 'page=3' "$VF/page2/rel/calls" && ok "versionCode floor: list read until the first empty page" \
         || bad "versionCode floor: list not read to the first empty page ($(tr '\n' ' ' < "$VF/page2/rel/calls"))"
     vf_case empty 1 pass
+    # the body as module-ci.sh writes it now (this repository's commit as a link, the zip name as code)
+    lb='Built by [module-release #2](https://forge.invalid/example/mod/actions/runs/2) from [0123456789ab](https://forge.invalid/example/mod/commit/0123456789abcdef0123456789abcdef01234567) (fork main).\nversionCode 3384\nsha256 x  `y.zip`'
+    vf_page link 1 "[{\"id\": 12, \"tag_name\": \"v12\", \"draft\": false, \"published_at\": \"2026-01-02T10:00:00Z\", \"body\": \"$lb\"}]"
+    vf_case link 3390 pass
+    vf_page link-equal 1 "[{\"id\": 12, \"tag_name\": \"v12\", \"draft\": false, \"published_at\": \"2026-01-02T10:00:00Z\", \"body\": \"$lb\"}]"
+    vf_case link-equal 3384 fail "does not exceed 3384"
     floor_line=$(grep -n '^# The versionCode is the commit count' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
     draft_line=$(grep -n '^DRAFT_REQUESTED=1$' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
     [ "${floor_line:-0}" -gt 0 ] && [ "$floor_line" -lt "${draft_line:-0}" ] \
         && ok "versionCode floor: checked before the draft release is requested" \
         || bad "versionCode floor: not before the draft request"
 fi
+
+# --- release body (module-ci.sh release): the manager renders it with the upstream repository as the
+# base of `#<n>` and bare commit shas, so the run and this repository's commit are links of their own
+# and the zip name (which carries a short sha) is code; the versionCode line stays on a line of its own for the floor above.
+# Real: the BODY assignment cut from module-ci.sh.
+RB="$S/release-body"; mkdir -p "$RB"
+sed -n '/^BODY="\$(printf /,/"\$UPDATE_URL")"$/p' "$ROOT/.forgejo/module-ci.sh" > "$RB/body.sh"
+RUN_NUMBER=7 SRC_SHA=0123456789abcdef0123456789abcdef01234567 DESC='JingMatrix/Vector@master 7afa2b83a37c' VC=3440 \
+    ZIP_SHA="$(printf '0123456789abcdef%.0s' 1 2 3 4)" ZIP_NAME=Vector-v9.9-3440-01234567-example-mod-ci7.zip \
+    UPDATE_URL=https://forge.invalid/example/mod/raw/branch/main/.forgejo/update.json \
+    SERVER_URL=https://forge.invalid REPOSITORY=example/mod \
+    bash -c 'set -eu; . "$1"; printf "%s\n" "$BODY"' _ "$RB/body.sh" > "$RB/body" 2> "$RB/err" || true
+expect "$(sed -n 1p "$RB/body")" "Built by [module-release #7](https://forge.invalid/example/mod/actions/runs/7) from [0123456789ab](https://forge.invalid/example/mod/commit/0123456789abcdef0123456789abcdef01234567) (JingMatrix/Vector@master 7afa2b83a37c)." \
+    "release body: the run and this repository's commit are links to this forge"
+expect "$(sed -n 3p "$RB/body")" "sha256 $(printf '0123456789abcdef%.0s' 1 2 3 4)  \`Vector-v9.9-3440-01234567-example-mod-ci7.zip\`" \
+    "release body: the zip name is code"
+grep -qx 'versionCode 3440' "$RB/body" && ok "release body: versionCode on a line of its own" \
+    || bad "release body: no versionCode line ($(head -c 300 "$RB/body" "$RB/err" | tr '\n' ' '))"
 
 # --- build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv, kill and chown are stubs. A kill is only ever recorded, never run, not

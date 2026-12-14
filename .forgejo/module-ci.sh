@@ -340,8 +340,13 @@ trap cleanup EXIT
 # draft release, upload, download back, verify
 [ "$(http_code "/releases/tags/$TAG")" = 404 ] || die "release $TAG exists (or the check failed)"
 [ "$(http_code "/tags/$TAG")" = 404 ] || die "tag $TAG exists (or the check failed)"
-BODY="$(printf 'Built by module-release #%s from %s (%s).\nversionCode %s\nsha256 %s  %s\nupdateJson %s' \
-    "$RUN_NUMBER" "${SRC_SHA:0:12}" "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL")"
+# The manager renders this body with the upstream repository as the base of `#<n>` and bare commit
+# shas (ReleaseMarkdown.kt linkReferences): the run and this repository's commit are written as links
+# of their own (the run number is the run's index in this repository's actions/runs/<n>) and the zip
+# name, which carries a short sha, as code, so none of them is linked to an upstream issue or commit.
+BODY="$(printf 'Built by [module-release #%s](%s) from [%s](%s) (%s).\nversionCode %s\nsha256 %s  `%s`\nupdateJson %s' \
+    "$RUN_NUMBER" "$SERVER_URL/$REPOSITORY/actions/runs/$RUN_NUMBER" "${SRC_SHA:0:12}" "$SERVER_URL/$REPOSITORY/commit/$SRC_SHA" \
+    "${DESC:-fork main}" "$VC" "$ZIP_SHA" "$ZIP_NAME" "$UPDATE_URL")"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"
