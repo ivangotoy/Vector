@@ -1,5 +1,24 @@
 [
   {
+    "id": 3453,
+    "tag_name": "v2.2-3453-93284b80-ivangotoy-Vector-ci21",
+    "name": "Vector v2.2 (3453-93284b80-ivangotoy-Vector)-ci21",
+    "prerelease": false,
+    "target_commitish": "93284b802a5ceab1b09029549a49b02a665c31d5",
+    "published_at": "2026-12-14T23:16:55Z",
+    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3453-93284b80-ivangotoy-Vector-ci21",
+    "body": "Built by [module-release #21](https://git.digtvbg.com/ivangotoy/Vector/actions/runs/21) from [93284b802a5c](https://git.digtvbg.com/ivangotoy/Vector/commit/93284b802a5ceab1b09029549a49b02a665c31d5) (JingMatrix/Vector@master 7afa2b83a37c).\nversionCode 3453\nsha256 31f0e6d3ff9fe9cfc07268a6242b1ced6a4847b18aae8aab7e4f399a9b299ef8  `Vector-v2.2-3453-93284b80-ivangotoy-Vector-ci21.zip`\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json\n\nChanges since `v2.2-3448-36d58efa-ivangotoy-Vector-ci19`:\n- tests: list every group of checks in the run.sh header (AD17) ([93284b80](https://git.digtvbg.com/ivangotoy/Vector/commit/93284b802a5ceab1b09029549a49b02a665c31d5))\n- tests: make the release notes non-ancestor row able to fail (AD19) ([6168d5b4](https://git.digtvbg.com/ivangotoy/Vector/commit/6168d5b4876ea169e7245f02a54dddb06347e6f3))\n- tests: compare the fork strings of every manager-ui locale (AD18) ([cbdcbb48](https://git.digtvbg.com/ivangotoy/Vector/commit/cbdcbb48064529c489c306241122110e87f163e9))\n- cli: count the apps scope add and scope set actually store (AD11) ([97e6fabc](https://git.digtvbg.com/ivangotoy/Vector/commit/97e6fabc52915d7029f7a8d738bb1b3daea50a31))",
+    "assets": [
+      {
+        "id": 3453,
+        "name": "Vector-v2.2-3453-Release.zip",
+        "size": 7547490,
+        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3453-93284b80-ivangotoy-Vector-ci21/Vector-v2.2-3453-93284b80-ivangotoy-Vector-ci21.zip",
+        "digest": "sha256:31f0e6d3ff9fe9cfc07268a6242b1ced6a4847b18aae8aab7e4f399a9b299ef8"
+      }
+    ]
+  },
+  {
     "id": 3448,
     "tag_name": "v2.2-3448-36d58efa-ivangotoy-Vector-ci19",
     "name": "Vector v2.2 (3448-36d58efa-ivangotoy-Vector)-ci19",
@@ -205,25 +224,6 @@
         "size": 7464499,
         "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3356-32447954-ivangotoy-Vector-ci7/Vector-v2.2-3356-32447954-ivangotoy-Vector-ci7.zip",
         "digest": "sha256:fcac04289d45aeb006d526fccdb33a5a982203c6c8e1dcecfe5f6273eeedc3dc"
-      }
-    ]
-  },
-  {
-    "id": 3327,
-    "tag_name": "v2.2-3327-458cefa8-ivangotoy-Vector-ci6",
-    "name": "Vector v2.2 (3327-458cefa8-ivangotoy-Vector)-ci6",
-    "prerelease": false,
-    "target_commitish": "458cefa84fca1530cff3cd8535d9a32674001f5f",
-    "published_at": "2026-11-20T20:09:24Z",
-    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3327-458cefa8-ivangotoy-Vector-ci6",
-    "body": "Built by module-release #6 from 458cefa84fca (JingMatrix/Vector@master 6f6b976e3315).\nversionCode 3327\nsha256 ffc120350c3052a26513a1b1c6ef9a48753317d5e0687684c32835d7ee05759b  Vector-v2.2-3327-458cefa8-ivangotoy-Vector-ci6.zip\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json",
-    "assets": [
-      {
-        "id": 3327,
-        "name": "Vector-v2.2-3327-Release.zip",
-        "size": 7462543,
-        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3327-458cefa8-ivangotoy-Vector-ci6/Vector-v2.2-3327-458cefa8-ivangotoy-Vector-ci6.zip",
-        "digest": "sha256:ffc120350c3052a26513a1b1c6ef9a48753317d5e0687684c32835d7ee05759b"
       }
     ]
   }
