@@ -2,10 +2,16 @@
 # Offline checks of this fork's release pipeline and module scripts, made-up values only:
 #   bash .forgejo/tests/run.sh
 # - module-ci.conf: build() through `module-ci.sh build-user` as the build step runs it (stub gradlew,
-#   a git whose fetch is a no-op); release_files() as the release step calls it
-# - module-ci.sh: the build step's process cleanup (stub setpriv/chown) and the release cleanup
-#   (functions cut from the script, stub curl)
-# - zygisk/module: daemon/cli debug gating, uninstall.sh under a fake root; core.yml key umask
+#   a git whose fetch is a no-op), with the manager's release-list and feed digest guards;
+#   release_files() as the release step calls it
+# - module-ci.sh: the build step's process cleanup and its file and upstream checks (stub
+#   setpriv/chown); the release cleanup, versionCode floor, release body and release notes (parts cut
+#   from the script, stub curl, a fixture repository); the release step's environment and token
+# - workflows: module-release.yml and check.yml (dispatched commit, no secrets, concurrency)
+# - zygisk/module: daemon/cli debug gating, uninstall.sh under a fake root, sepolicy.rule hard links;
+#   core.yml key umask
+# - the fork's strings in every locale, the README's "This fork" section, the Gradle wrapper and
+#   dependency verification pins
 # Needs bash, git, python3 and coreutils; no network.
 set -euo pipefail
 
