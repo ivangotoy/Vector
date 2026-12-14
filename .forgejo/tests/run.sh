@@ -488,7 +488,11 @@ grep -qF -- "- docs: describe the update channel (#12) ([${RN_HEAD:0:8}]" "$RN/b
     && ok "release notes: a full commit sha (linked body) works as well" || bad "release notes: full sha: $(tr '\n' '|' < "$RN/body")"
 rn_notes - "$RN_HEAD"
 [ "$(wc -l < "$RN/body")" = 4 ] && ok "release notes: no recorded commit, no list" || bad "release notes: list without a commit: $(tr '\n' '|' < "$RN/body")"
-rn_notes "$(printf 'v9.9-3439-ci6\t%s' "$RN_HEAD")" "$RN_PREV"
+# The recorded commit sits on a branch main never merged, so main still has commits it lacks: without
+# the ancestor check they would be listed.
+rn_git checkout -q -b other "$RN_PREV"; rn_commit src/other.txt "never merged"; RN_OTHER="$(rn_git rev-parse HEAD)"
+rn_git checkout -q main
+rn_notes "$(printf 'v9.9-3439-ci6\t%s' "$RN_OTHER")" "$RN_HEAD"
 [ "$(wc -l < "$RN/body")" = 4 ] && ok "release notes: a recorded commit that is not in this one's history: no list" \
     || bad "release notes: unrelated base: $(tr '\n' '|' < "$RN/body")"
 for i in $(seq 1 33); do rn_commit "src/n$i.txt" "change $i"; done
