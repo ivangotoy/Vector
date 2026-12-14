@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">Сохранено модулей: %1$d, но область действия %2$s прочитать не удалось, она сохранена пустой.</string>
     <string name="scope_restore_empty">В этом файле нет записей области действия. Область действия оставлена без изменений.</string>
+    <string name="modules_restore_scope_refused">Не удалось применить область действия %1$s.</string>
+    <string name="action_open_info_failed">Не удалось открыть сведения о приложении %1$s.</string>
 </resources>

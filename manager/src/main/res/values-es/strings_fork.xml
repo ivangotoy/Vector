@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">Se guardaron %1$d módulos, pero no se pudo leer el ámbito de %2$s y se guardó vacío.</string>
     <string name="scope_restore_empty">Este archivo no tiene entradas de ámbito. El ámbito se ha dejado como estaba.</string>
+    <string name="modules_restore_scope_refused">No se pudo aplicar el ámbito de %1$s.</string>
+    <string name="action_open_info_failed">No se pudo abrir la información de la aplicación de %1$s.</string>
 </resources>

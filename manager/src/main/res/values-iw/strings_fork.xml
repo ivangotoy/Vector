@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">גובו %1$d מודולים, אבל לא ניתן היה לקרוא את התחום של %2$s והוא נשמר ריק.</string>
     <string name="scope_restore_empty">בקובץ הזה אין רשומות תחום. התחום נשאר כפי שהיה.</string>
+    <string name="modules_restore_scope_refused">לא ניתן היה להחיל את התחום של %1$s.</string>
+    <string name="action_open_info_failed">לא ניתן לפתוח את פרטי האפליקציה של %1$s.</string>
 </resources>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Strings added by this fork, kept out of upstream's files so upstream and Crowdin updates merge
-     without conflicts. English only (translatable="false"): added after the translations were made. -->
+     without conflicts. -->
 <resources>
-    <string name="store_confirm_source" translatable="false">Release %1$s, downloaded from %2$s.</string>
-    <string name="store_detail_set_aside" translatable="false">The module record that arrived names an older release than the module list, so the list\'s entry is shown. Retry reads both again.</string>
+    <string name="store_confirm_source">Release %1$s, downloaded from %2$s.</string>
+    <string name="store_detail_set_aside">The module record that arrived names an older release than the module list, so the list\'s entry is shown. Retry reads both again.</string>
 </resources>

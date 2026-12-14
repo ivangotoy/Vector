@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">%1$d modül yedeklendi, ancak %2$s kapsamı okunamadı ve boş kaydedildi.</string>
     <string name="scope_restore_empty">Bu dosyada kapsam girdisi yok. Kapsam olduğu gibi bırakıldı.</string>
+    <string name="modules_restore_scope_refused">%1$s kapsamı uygulanamadı.</string>
+    <string name="action_open_info_failed">%1$s için uygulama bilgisi açılamadı.</string>
 </resources>

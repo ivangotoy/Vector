@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">%1$d modules sauvegardés, mais la portée de %2$s n\'a pas pu être lue et a été enregistrée vide.</string>
     <string name="scope_restore_empty">Ce fichier ne contient aucune entrée de portée. La portée est restée inchangée.</string>
+    <string name="modules_restore_scope_refused">La portée de %1$s n\'a pas pu être appliquée.</string>
+    <string name="action_open_info_failed">Impossible d\'ouvrir les infos de l\'application pour %1$s.</string>
 </resources>

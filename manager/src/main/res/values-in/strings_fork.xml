@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">%1$d modul telah dicadangkan, tetapi cakupan %2$s tidak bisa dibaca dan disimpan kosong.</string>
     <string name="scope_restore_empty">Berkas ini tidak berisi entri cakupan. Cakupan dibiarkan seperti semula.</string>
+    <string name="modules_restore_scope_refused">Cakupan %1$s tidak dapat diterapkan.</string>
+    <string name="action_open_info_failed">Tidak dapat membuka info aplikasi untuk %1$s.</string>
 </resources>

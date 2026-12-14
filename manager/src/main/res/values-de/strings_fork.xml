@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">%1$d Module gesichert, aber der Geltungsbereich von %2$s konnte nicht gelesen werden und wurde leer gespeichert.</string>
     <string name="scope_restore_empty">Diese Datei enthält keine Einträge für den Geltungsbereich. Der Geltungsbereich bleibt unverändert.</string>
+    <string name="modules_restore_scope_refused">Der Geltungsbereich von %1$s konnte nicht angewendet werden.</string>
+    <string name="action_open_info_failed">App-Info für %1$s konnte nicht geöffnet werden.</string>
 </resources>

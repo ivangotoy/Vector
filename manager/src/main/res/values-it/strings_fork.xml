@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">Salvati %1$d moduli, ma non è stato possibile leggere l\'ambito di %2$s, salvato vuoto.</string>
     <string name="scope_restore_empty">Questo file non contiene voci di ambito. L\'ambito è rimasto invariato.</string>
+    <string name="modules_restore_scope_refused">Non è stato possibile applicare l\'ambito di %1$s.</string>
+    <string name="action_open_info_failed">Impossibile aprire le informazioni app di %1$s.</string>
 </resources>

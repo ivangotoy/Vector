@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">Đã sao lưu %1$d mô-đun, nhưng không đọc được phạm vi của %2$s nên đã lưu trống.</string>
     <string name="scope_restore_empty">Tệp này không có mục phạm vi nào. Phạm vi được giữ nguyên.</string>
+    <string name="modules_restore_scope_refused">Không thể áp dụng phạm vi của %1$s.</string>
+    <string name="action_open_info_failed">Không thể mở thông tin ứng dụng của %1$s.</string>
 </resources>

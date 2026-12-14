@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">Backup de %1$d módulos concluído, mas o escopo de %2$s não pôde ser lido e foi salvo vazio.</string>
     <string name="scope_restore_empty">Este arquivo não tem entradas de escopo. O escopo ficou como estava.</string>
+    <string name="modules_restore_scope_refused">Não foi possível aplicar o escopo de %1$s.</string>
+    <string name="action_open_info_failed">Não foi possível abrir as informações do app de %1$s.</string>
 </resources>

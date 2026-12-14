@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">已備份 %1$d 個模組，但無法讀取 %2$s 的範圍，已儲存為空。</string>
     <string name="scope_restore_empty">此檔案中沒有範圍項目。範圍維持不變。</string>
+    <string name="modules_restore_scope_refused">無法套用 %1$s 的範圍。</string>
+    <string name="action_open_info_failed">無法開啟 %1$s 的應用程式資訊。</string>
 </resources>

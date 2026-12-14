@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings added by this fork, kept out of upstream's files so upstream and Crowdin updates merge
+     without conflicts. -->
+<resources>
+    <string name="store_confirm_source">Versão %1$s, baixada de %2$s.</string>
+    <string name="store_detail_set_aside">O registro do módulo recebido indica uma versão mais antiga que a lista de módulos, então a entrada da lista é mostrada. Tentar novamente lê os dois de novo.</string>
+</resources>

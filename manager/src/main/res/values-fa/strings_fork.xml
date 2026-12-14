@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">از %1$d ماژول پشتیبان گرفته شد، اما دامنهٔ %2$s خوانده نشد و خالی ذخیره شد.</string>
     <string name="scope_restore_empty">این پرونده هیچ مورد دامنه‌ای ندارد. دامنه همان‌طور که بود باقی ماند.</string>
+    <string name="modules_restore_scope_refused">دامنهٔ %1$s اعمال نشد.</string>
+    <string name="action_open_info_failed">اطلاعات برنامهٔ %1$s باز نشد.</string>
 </resources>

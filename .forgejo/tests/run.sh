@@ -852,6 +852,33 @@ else
     bad "release token: Release step children: $(tr '\n' ' ' < "$SW/calls") $(tail -n 1 "$SW/step.err")"
 fi
 
+# --- fork strings (strings_fork.xml of manager and manager-ui): every string the fork adds is translated
+# into every locale the module has (each values-<locale> with a strings.xml), with the same format
+# arguments, and none is marked translatable="false".
+python3 -I - "$ROOT" > "$S/fork-strings.out" <<'PY' || true
+import pathlib, re, sys
+import xml.etree.ElementTree as ET
+root = pathlib.Path(sys.argv[1])
+args = lambda t: sorted(re.findall(r"%[0-9]+\$[a-z]", t or ""))
+for mod in ("manager", "manager-ui"):
+    res = root / mod / "src/main/res"
+    base = {e.get("name"): e for e in ET.parse(res / "values/strings_fork.xml").getroot().iter("string")}
+    marked = sorted(n for n, e in base.items() if e.get("translatable") == "false")
+    print("%s marked %s" % (mod, " ".join(marked) or "none"))
+    for loc in sorted(d for d in res.glob("values-*") if (d / "strings.xml").is_file()):
+        f = loc / "strings_fork.xml"
+        got = {e.get("name"): e.text for e in ET.parse(f).getroot().iter("string")} if f.is_file() else {}
+        missing = sorted(n for n in base if n not in got)
+        wrong = sorted(n for n in base if n in got and args(got[n]) != args(base[n].text))
+        if missing or wrong:
+            print("%s %s missing %s args %s" % (mod, loc.name, " ".join(missing) or "-", " ".join(wrong) or "-"))
+PY
+if [ "$(cat "$S/fork-strings.out")" = "$(printf 'manager marked none\nmanager-ui marked none')" ]; then
+    ok "fork strings: every key translated in every locale of manager and manager-ui, same format arguments"
+else
+    bad "fork strings: $(head -n 6 "$S/fork-strings.out" | tr '\n' ';') ($(wc -l < "$S/fork-strings.out") lines)"
+fi
+
 # --- Gradle wrapper: the release builds with a fresh Gradle home, so every release downloads the
 # distribution; the wrapper refuses one whose sha256 differs from distributionSha256Sum.
 grep -Eq '^distributionSha256Sum=[0-9a-f]{64}$' "$ROOT/gradle/wrapper/gradle-wrapper.properties" \

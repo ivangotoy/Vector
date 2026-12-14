@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">نُسخت %1$d وحدة، لكن تعذّرت قراءة نطاق %2$s فحُفظ فارغًا.</string>
     <string name="scope_restore_empty">لا يحتوي هذا الملف على أي إدخالات نطاق. بقي النطاق كما هو.</string>
+    <string name="modules_restore_scope_refused">تعذّر تطبيق نطاق %1$s.</string>
+    <string name="action_open_info_failed">تعذّر فتح معلومات التطبيق لـ %1$s.</string>
 </resources>

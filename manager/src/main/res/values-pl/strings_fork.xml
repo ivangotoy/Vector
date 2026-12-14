@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">Zapisano %1$d modułów, ale zakresu %2$s nie udało się odczytać i zapisano go jako pusty.</string>
     <string name="scope_restore_empty">Ten plik nie zawiera wpisów zakresu. Zakres pozostał bez zmian.</string>
+    <string name="modules_restore_scope_refused">Nie udało się zastosować zakresu %1$s.</string>
+    <string name="action_open_info_failed">Nie udało się otworzyć informacji o aplikacji %1$s.</string>
 </resources>

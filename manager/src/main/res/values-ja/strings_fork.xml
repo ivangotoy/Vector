@@ -4,4 +4,6 @@
 <resources>
     <string name="modules_backup_partial">%1$d 個のモジュールをバックアップしましたが、%2$s の適用範囲を読み取れなかったため空で保存しました。</string>
     <string name="scope_restore_empty">このファイルには適用範囲の項目がありません。適用範囲は変更していません。</string>
+    <string name="modules_restore_scope_refused">%1$s の適用範囲を適用できませんでした。</string>
+    <string name="action_open_info_failed">%1$s のアプリ情報を開けませんでした。</string>
 </resources>
