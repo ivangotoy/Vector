@@ -28,6 +28,48 @@ internal fun scopeTargetOf(arg: String): Pair<String, Int> {
   return arg.substringBefore('/') to user
 }
 
+/** The row a scope keeps for [target]: the framework always under user 0. */
+private fun storedScopeTarget(target: Pair<String, Int>): Pair<String, Int> =
+    if (target.first == "system") "system" to 0 else target
+
+private fun scopeEntryOf(target: Pair<String, Int>): ScopeEntry =
+    ScopeEntry().apply {
+      packageName = target.first
+      userId = target.second
+    }
+
+/**
+ * `scope add`: hands [write] the [current] scope plus each target it does not hold yet, once and
+ * keyed as the scope stores it, and answers how many that added. A target already in the scope or
+ * repeated in the arguments is not counted, because the scope keeps one row for it.
+ */
+internal fun scopeAppend(
+    modulePkg: String,
+    targets: List<Pair<String, Int>>,
+    current: List<Pair<String, Int>>,
+    write: (scope: List<Pair<String, Int>>) -> Boolean,
+): String {
+  val held = current.map(::storedScopeTarget).toSet()
+  val added = targets.map(::storedScopeTarget).distinct().filterNot { it in held }
+  if (!write(current + added))
+      throw IllegalStateException("The scope of $modulePkg was not written.")
+  return "Successfully appended ${added.size} apps to $modulePkg scope."
+}
+
+/**
+ * `scope set`: hands [write] the targets, once each and keyed as the scope stores them, and answers
+ * how many the scope now holds.
+ */
+internal fun scopeOverwrite(
+    modulePkg: String,
+    targets: List<Pair<String, Int>>,
+    write: (scope: List<Pair<String, Int>>) -> Boolean,
+): String {
+  val scope = targets.map(::storedScopeTarget).distinct()
+  if (!write(scope)) throw IllegalStateException("The scope of $modulePkg was not written.")
+  return "Successfully overwrote scope for $modulePkg (${scope.size} apps)."
+}
+
 /**
  * `scope rm`: removes each distinct target once through [remove] and answers the success text only
  * when every one of them went. Targets are keyed as the scope stores them, the framework always
@@ -190,37 +232,22 @@ object CliHandler {
         if (apps.isEmpty()) throw IllegalArgumentException("No target apps provided.")
         val targets = apps.map(::scopeTargetOf)
         rejectBeyondStaticScope(apps)
-        val scope = ModuleDatabase.getModuleScope(modulePkg) ?: mutableListOf()
-
-        targets.forEach { (pkg, user) ->
-          if (scope.none { it.packageName == pkg && it.userId == user }) {
-            scope.add(
-                ScopeEntry().apply {
-                  packageName = pkg
-                  userId = user
-                })
-          }
+        val current =
+            (ModuleDatabase.getModuleScope(modulePkg) ?: emptyList()).map {
+              it.packageName to it.userId
+            }
+        scopeAppend(modulePkg, targets, current) { scope ->
+          ModuleDatabase.setModuleScope(modulePkg, scope.map(::scopeEntryOf).toMutableList())
         }
-        if (!ModuleDatabase.setModuleScope(modulePkg, scope))
-            throw IllegalStateException("The scope of $modulePkg was not written.")
-        "Successfully appended ${apps.size} apps to $modulePkg scope."
       }
       "set" -> {
         if (apps.isEmpty())
             throw IllegalArgumentException("No target apps provided for scope overwrite.")
         val targets = apps.map(::scopeTargetOf)
         rejectBeyondStaticScope(apps)
-        val scope = mutableListOf<ScopeEntry>()
-        targets.forEach { (pkg, user) ->
-          scope.add(
-              ScopeEntry().apply {
-                packageName = pkg
-                userId = user
-              })
+        scopeOverwrite(modulePkg, targets) { scope ->
+          ModuleDatabase.setModuleScope(modulePkg, scope.map(::scopeEntryOf).toMutableList())
         }
-        if (!ModuleDatabase.setModuleScope(modulePkg, scope))
-            throw IllegalStateException("The scope of $modulePkg was not written.")
-        "Successfully overwrote scope for $modulePkg (${apps.size} apps)."
       }
       "rm" -> {
         if (apps.isEmpty()) throw IllegalArgumentException("No target apps provided to remove.")
