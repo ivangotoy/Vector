@@ -1,0 +1,45 @@
+# Offline checks of every push to main: the release pipeline's own tests (.forgejo/tests/run.sh,
+# also run by module-release before it builds) and the static checks of its scripts, feeds and
+# translations. No secrets and no network beyond the clone of this repository. The release's own
+# commit, which changes only the feed files, does not start it.
+name: check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - .forgejo/update.json
+      - .forgejo/releases.json
+
+# its own group: a push waits for the check of the previous one, a release is not held up by it
+concurrency:
+  group: check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: kernelsu-ci
+    timeout-minutes: 15
+    steps:
+      # the pushed commit, also when main has moved since
+      - name: Checkout (the pushed commit)
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          GIT_HTTP_LOW_SPEED_LIMIT: 1024
+          GIT_HTTP_LOW_SPEED_TIME: 60
+        run: |
+          set -eu
+          git clone -q --branch main "$SERVER_URL/$REPOSITORY.git" src
+          git -C src checkout -q --detach "$GITHUB_SHA"
+      - name: Offline tests (.forgejo/tests/run.sh)
+        run: bash src/.forgejo/tests/run.sh
+      - name: Static checks (scripts, feeds, translations)
+        run: |
+          set -eu
+          cd src
+          bash -n .forgejo/module-ci.sh
+          bash -n .forgejo/module-ci.conf
+          python3 -I -c 'import json, sys; [json.load(open(p)) for p in sys.argv[1:]]' .forgejo/update.json .forgejo/releases.json
+          python3 -I manager/tools/check_translations.py manager/src/main/res
+          python3 -I manager/tools/check_translations.py daemon/src/main/res

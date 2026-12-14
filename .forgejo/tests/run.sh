@@ -788,6 +788,72 @@ keys = dict(re.findall(r"^\s+([\w-]+):\s*(\S+)\s*$", block, re.M))
 sys.exit(0 if keys.get("group") and keys.get("cancel-in-progress") == "false" else 1)
 PY
 
+# --- check.yml: every push to main runs these tests and the static checks, without secrets, in a
+# concurrency group of its own, and the release's feed-only commit does not start it. Its run blocks
+# are cut from the file like module-release's above: the checkout against the local bare repo (main
+# has moved past the pushed commit), the static step against this tree.
+CK="$ROOT/.forgejo/workflows/check.yml"
+python3 -I - "$CK" <<'PY' && ok "check.yml: push to main only, feed files ignored, kernelsu-ci, own concurrency group, run.sh, no secrets" \
+    || bad "check.yml: trigger, runner, concurrency, run.sh step or secrets not as required"
+import re, sys
+t = open(sys.argv[1]).read()
+on = re.search(r"^on:\n((?:[ \t]+.*\n)+)", t, re.M)
+on = on.group(1) if on else ""
+ignored = re.search(r"^    paths-ignore:\n((?:      - .*\n)+)", on, re.M)
+ignored = sorted(l.strip()[2:] for l in ignored.group(1).splitlines()) if ignored else []
+conc = re.search(r"^concurrency:\n((?:[ \t]+.*\n)+)", t, re.M)
+keys = dict(re.findall(r"^\s+([\w-]+):\s*(\S+)\s*$", conc.group(1), re.M)) if conc else {}
+sys.exit(0 if re.fullmatch(r"  push:\n    branches: \[main\]\n    paths-ignore:\n(      - .*\n)+", on)
+         and ignored == [".forgejo/releases.json", ".forgejo/update.json"]
+         and re.search(r"^    runs-on: kernelsu-ci$", t, re.M)
+         and keys.get("group") not in (None, "module-release") and keys.get("cancel-in-progress") == "false"
+         and "bash src/.forgejo/tests/run.sh" in t and "secrets." not in t and "workflow_dispatch" not in t else 1)
+PY
+python3 -I - "$CK" > "$WF/check-steps.sh" 2> "$WF/check-steps.err" <<'PY' || true
+import re, sys
+steps, cur = [], None
+for l in open(sys.argv[1]).read().split("\n"):
+    if re.match(r"^      - name:", l):
+        cur = {"run": [], "in": False}; steps.append(cur); continue
+    if cur is None:
+        continue
+    if re.match(r"^        run: \|\s*$", l):
+        cur["in"] = True; continue
+    m = re.match(r"^        run: (.+)$", l)
+    if m:
+        cur["run"].append(m.group(1)); continue
+    if cur["in"]:
+        if l.startswith("          ") or not l.strip():
+            cur["run"].append(l[10:])
+        else:
+            cur["in"] = False
+for st in steps:
+    text = "\n".join(st["run"])
+    if "git clone" in text:
+        print("(\n" + text + "\n)")
+print("#static")
+for st in steps:
+    text = "\n".join(st["run"])
+    if "bash -n" in text:
+        print("(\n" + text + "\n)")
+PY
+mkdir -p "$WF/check-job"
+sed -n '1,/^#static$/p' "$WF/check-steps.sh" > "$WF/check-checkout.sh"
+sed -n '/^#static$/,$p' "$WF/check-steps.sh" > "$WF/check-static.sh"
+if (cd "$WF/check-job" && env SERVER_URL="file://$WF/forge" REPOSITORY=owner/repo GITHUB_SHA="$wf_base" sh "$WF/check-checkout.sh") > "$WF/check.out" 2>&1 \
+    && [ "$(git -C "$WF/check-job/src" rev-parse HEAD)" = "$wf_base" ]; then
+    ok "check.yml: the checkout step checks out the pushed commit after main moved"
+else
+    bad "check.yml: checkout step: $(tail -n 2 "$WF/check.out" | tr '\n' ' ')"
+fi
+mkdir -p "$WF/check-tree"; ln -sfn "$ROOT" "$WF/check-tree/src"
+if grep -q 'check_translations.py daemon/src/main/res' "$WF/check-static.sh" \
+    && (cd "$WF/check-tree" && sh "$WF/check-static.sh") > "$WF/check-static.out" 2>&1; then
+    ok "check.yml: the static step passes on this tree"
+else
+    bad "check.yml: static step: $(tail -n 2 "$WF/check-static.out" | tr '\n' ' ')"
+fi
+
 # release env: an environment entry whose name is no shell identifier stays exported in bash and
 # reaches every child; release mode must drop it. Real: the start block cut from module-ci.sh, then a
 # child (env) that records its environment.
