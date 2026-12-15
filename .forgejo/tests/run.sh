@@ -421,6 +421,14 @@ else
     vf_case crlf-equal 3384 fail "does not exceed 3384"
     grep -q 'page=3' "$VF/page2/rel/calls" && ok "versionCode floor: list read until the first empty page" \
         || bad "versionCode floor: list not read to the first empty page ($(tr '\n' ' ' < "$VF/page2/rel/calls"))"
+    # the body's lines this script writes are above its first empty line: the newest release's
+    # versionCode and commit are not read from the changelog text below it
+    nb='Built by module-release #1 from 0123456789ab (fork main).\nversionCode 3384\nsha256 x  y.zip\n\n### Fork fixes after v1-ci1\nBuilt by module-release #9 from 999999999999 (fork main).\nversionCode 9999'
+    vf_page notes 1 "[{\"id\": 12, \"tag_name\": \"v12\", \"draft\": false, \"published_at\": \"2026-01-02T10:00:00Z\", \"body\": \"$nb\"}]"
+    vf_case notes 3390 pass
+    nb='hand-made release\r\n\r\nBuilt by module-release #9 from 999999999999 (fork main).\nversionCode 9999'
+    vf_page notes-only 1 "[{\"id\": 12, \"tag_name\": \"v12\", \"draft\": false, \"published_at\": \"2026-01-02T10:00:00Z\", \"body\": \"$nb\"}]"
+    vf_case notes-only 3390 fail "cannot be read"
     vf_case empty 1 pass
     # the body as module-ci.sh writes it now (this repository's commit as a link, the zip name as code)
     lb='Built by [module-release #2](https://forge.invalid/example/mod/actions/runs/2) from [0123456789ab](https://forge.invalid/example/mod/commit/0123456789abcdef0123456789abcdef01234567) (fork main).\nversionCode 3384\nsha256 x  `y.zip`'
@@ -433,6 +441,8 @@ else
     expect "$(cat "$VF/link/rel/prev" 2>/dev/null)" "$(printf 'v12\t0123456789abcdef0123456789abcdef01234567')" \
         "versionCode floor: newest release's commit read from a linked \"from [<sha12>](...)\" body"
     expect "$(cat "$VF/noline/rel/prev" 2>/dev/null)" "" "versionCode floor: a body with no commit records none"
+    expect "$(cat "$VF/notes/rel/prev" 2>/dev/null)" "$(printf 'v12\t0123456789ab')" \
+        "versionCode floor: newest release's commit not read from the changelog text below its first empty line"
     floor_line=$(grep -n '^# The versionCode is the commit count' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
     draft_line=$(grep -n '^DRAFT_REQUESTED=1$' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
     [ "${floor_line:-0}" -gt 0 ] && [ "$floor_line" -lt "${draft_line:-0}" ] \
@@ -1010,5 +1020,27 @@ PGD="$S/pipefail"; mkdir -p "$PGD"
 { printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
 pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$ROOT/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1) && pg_rc=0 || pg_rc=$?
 expect "$pg_rc:$pg_out" "0:v=v1-first" "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit"
+
+# module-ci.sh notes() and the body lines after it, cut from the script and run in a release clone
+# whose update.json names the last release 1.0-ci4: the changelog section headed "... after 1.0-ci4"
+# as written (backticks, $, quotes, a versionCode line) after a blank line, not the older section or
+# what follows "---"; with no such section the body stays as it was
+NTD="$S/notes"
+rm -rf "$NTD"; mkdir -p "$NTD"; git init -q "$NTD"
+printf '%s\n' '{"version": "1.0-ci4", "versionCode": 5}' > "$NTD/u.json"
+printf '%s\n' '# Changelog' '' '### Fork fixes after 1.0-ci3' '' '* an older fix' '' '### Fork fixes after 1.0-ci4' '' \
+    '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999' '' '---' '' '## 0.9' '' '* upstream text' > "$NTD/CL.md"
+(cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
+nt_prog='/^notes() {/,/^\[ -z "$NOTES" \] || BODY=/p'
+nt_run() { (cd "$NTD" && CHANGELOG_PATH=CL.md UPDATE_JSON_PATH=u.json SRC_SHA="$(git rev-parse HEAD)" BODY="$(printf 'Built by module-release #1.\nversionCode 6')" \
+    bash -c 'set -euo pipefail; eval "$(sed -n "$2" "$1")"; printf "%s" "$BODY"' _ "$ROOT/.forgejo/module-ci.sh" "$nt_prog" 2>&1); }
+nt_got=$(nt_run)
+nt_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci4' '' '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999')
+printf '%s\n' '{"version": "1.0-ci5", "versionCode": 6}' > "$NTD/u.json"
+(cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
+nt_none=$(nt_run)
+nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
+expect "$nt_got" "$nt_want" "release body: the changelog section after the last release, as written, after a blank line; not the older one or what follows ---"
+expect "$nt_none" "$nt_none_want" "release body: no changelog section after the last release: the body as it was"
 
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

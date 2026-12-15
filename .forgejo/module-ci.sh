@@ -23,7 +23,8 @@
 #   VERSION_CODE_OFFSET             added to the built versionCode (default 0)
 #   UPDATE_JSON_PATH                update.json path in main (default .forgejo/update.json)
 #   SYNC_ROOT_PROP                  fork-owned module.prop in main kept at the released version
-#   CHANGELOG_PATH                  changelog file in the tree ("" = none)
+#   CHANGELOG_PATH                  changelog file in the tree ("" = none); its section headed
+#                                   "... after <last released version>" goes into the release body
 #   build()                         runs in the tree, leaves the module zip at "$OUT/module.zip"
 #   prebuilt()                      instead of the upstream check + build: puts an upstream release zip at
 #                                   "$OUT/module.zip" and a one-line source note in "$OUT/upstream-desc"
@@ -252,15 +253,18 @@ if not pub:
     sys.exit(0)
 when = lambda r: (datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")), r["id"])
 newest = max(pub, key=when)
+# the lines this script writes: the body above its first empty line (the changelog section
+# below it is never read as them)
+head = re.split(r"\r?\n[ \t]*\r?\n", (newest.get("body") or ""), maxsplit=1)[0]
 # the commit the newest release was built from, for "Changes since" below: "from <sha12>" (older
 # bodies) or "from [<sha12>](<forge>/commit/<sha>)"; none recorded = no list
 src = re.search(r"^Built by \[?module-release #[0-9]+(?:\]\([^)\s]*\))? from "
                 r"(?:\[[0-9a-f]{7,40}\]\([^)\s]*/commit/([0-9a-f]{40})\)|([0-9a-f]{7,40})\b)",
-                newest.get("body") or "", re.M)
+                head, re.M)
 with open(os.path.join(os.path.dirname(sys.argv[1]), "prev"), "w") as f:
     if src:
         f.write("%s\t%s\n" % (newest.get("tag_name") or "", src.group(1) or src.group(2)))
-m = re.search(r"^versionCode ([0-9]+)\r?$", newest.get("body") or "", re.M)
+m = re.search(r"^versionCode ([0-9]+)\r?$", head, re.M)
 if not m:
     sys.exit(f"newest release {newest.get('tag_name')} records no versionCode line")
 print(m.group(1))
@@ -399,6 +403,38 @@ PY
 [ -z "$CHANGES" ] || BODY="$BODY
 
 $CHANGES"
+# notes - the section of CHANGELOG_PATH at SRC_SHA headed "... after <V>", V the version
+# main's UPDATE_JSON_PATH names (the last release), up to the next heading or "---", cut
+# (at a whole character) where it would take more than 60000 characters JSON-escaped:
+# the body goes to python3 and, escaped in the request, to curl as one argument each, and
+# Linux refuses one over 128 KiB (a non-ASCII character is 6 escaped, 3 UTF-8 bytes);
+# nothing when there is no such section or it cannot be read
+notes() {
+    local prev
+    [ -n "$CHANGELOG_PATH" ] || return 0
+    prev="$(git show "HEAD:$UPDATE_JSON_PATH" 2>/dev/null | python3 -I -c 'import json,sys
+d=json.load(sys.stdin); v=d.get("version") if isinstance(d,dict) else None
+print(v if isinstance(v,str) else "")')" || return 0
+    [ -n "$prev" ] || return 0
+    git show "$SRC_SHA:$CHANGELOG_PATH" 2>/dev/null | python3 -I -c 'import json,re,sys
+want=re.compile(r"#{2,6} .* after "+re.escape(sys.argv[1])+r"[ \t]*")
+out=None
+for line in sys.stdin.read().splitlines():
+    if out is None:
+        if want.fullmatch(line): out=[line]
+    elif re.match(r"#{1,6} |---[ \t]*$", line): break
+    else: out.append(line)
+if out:
+    s="\n".join(out).strip(); n=0
+    for i,c in enumerate(s):
+        n+=len(json.dumps(c))-2
+        if n>60000: s=s[:i]; break
+    print(s)' "$prev"
+}
+# this release's changelog section after a blank line (the release list's versionCode lines are read
+# only above it)
+NOTES="$(notes)" || NOTES=""
+[ -z "$NOTES" ] || BODY="$BODY"$'\n\n'"$NOTES"
 REQ="$(python3 -I -c 'import json,sys;print(json.dumps({"tag_name":sys.argv[1],"target_commitish":"main","name":sys.argv[2],"body":sys.argv[3],"draft":True}))' "$TAG" "$ZIP_PREFIX $VERSION" "$BODY")"
 DRAFT_REQUESTED=1
 RELEASE_ID="$(api POST /releases -H 'Content-Type: application/json' -d "$REQ" | jget id)"
