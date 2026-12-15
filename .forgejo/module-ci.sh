@@ -215,7 +215,9 @@ load_conf "$REL/module-ci.conf"
 regular() { single_file "$1" || die "$1 is not a regular file (or has another link)"; }
 regular "$OUT/desc"; regular "$OUT/module.zip"
 SRC_SHA="$BASE_SHA"
-DESC="$(head -c 200 "$OUT/desc" | head -n1 | tr -cd '[:print:]')"
+# sed reads to the end: a reader that exits after the first line (head -n1) can kill the writer with
+# SIGPIPE, and pipefail would stop the release on it
+DESC="$(head -c 200 "$OUT/desc" | sed -n 1p | tr -cd '[:print:]')"
 cp "$OUT/module.zip" "$REL/module.zip"
 
 # version and updateJson inside the zip
