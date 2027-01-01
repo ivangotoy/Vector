@@ -67,8 +67,8 @@ them from, in both of the manager's homes.
 
 ## Strings
 
-`res/values/strings.xml`, `strings_logs.xml`, `strings_store.xml` and this fork's `strings_fork.xml`,
-translated into 18 locales.
+`res/values/strings.xml` and this fork's `strings_fork.xml`, translated into 18 locales;
+`strings_logs.xml`, `strings_store.xml` and a second `strings_fork.xml` are in `manager-ui`.
 `crowdin.yml` points at this module and at the daemon's, and `manager/build.gradle.kts` merges
 `../daemon/src/main/res`, so a name collision between the two is a build error.
 

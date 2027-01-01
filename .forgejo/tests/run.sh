@@ -12,8 +12,8 @@
 # - workflows: module-release.yml and check.yml (dispatched commit, no secrets, concurrency)
 # - zygisk/module: daemon/cli debug gating, uninstall.sh under a fake root, sepolicy.rule hard links;
 #   core.yml key umask
-# - the fork's strings in every locale, the README's "This fork" section, the Gradle wrapper and
-#   dependency verification pins
+# - the fork's strings in every locale, the README's "This fork" section, the issue forms, the Gradle
+#   wrapper and dependency verification pins
 # Needs bash, git, python3, coreutils, awk, sed, grep, findutils and diffutils; no network.
 set -euo pipefail
 
@@ -989,6 +989,13 @@ lic, sec = t.find("\n### License\n"), t.find("\n## This fork\n")
 body = t[sec:].split("\n## ", 2)[1] if sec >= 0 else ""
 sys.exit(0 if 0 <= lic < sec and all(w in body for w in ("/releases", "`.forgejo/update.json`", "`.forgejo/releases.json`", "/issues")) else 1)
 PY
+
+# --- issue forms: Forgejo offers the forms of every one of these folders, not only of the first that
+# has some (templateDirCandidates in its services/issue/template.go); none asks for a build of
+# upstream's GitHub Actions, which this fork's releases do not come from.
+expect "$(cd "$ROOT" && grep -rlisE 'GitHub Actions|github\.com/JingMatrix/Vector/actions' \
+    {,.forgejo/,.gitea/,.github/,.gitlab/,docs/}{ISSUE_TEMPLATE,issue_template} | tr '\n' ' ')" "" \
+    "issue forms: none in a folder Forgejo reads asks for a build of upstream's GitHub Actions"
 
 # --- Gradle wrapper: the release builds with a fresh Gradle home, so every release downloads the
 # distribution; the wrapper refuses one whose sha256 differs from distributionSha256Sum.
