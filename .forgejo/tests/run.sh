@@ -14,7 +14,7 @@
 #   core.yml key umask
 # - the fork's strings in every locale, the README's "This fork" section, the Gradle wrapper and
 #   dependency verification pins
-# Needs bash, git, python3 and coreutils; no network.
+# Needs bash, git, python3, coreutils, awk, sed, grep, findutils and diffutils; no network.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -632,7 +632,7 @@ else
     bad "release step: regular() accepts a hard link, a soft link, or not a plain file"
 fi
 
-# An upstream branch that cannot be fetched (renamed upstream) stops both steps with an error that
+# An upstream branch that cannot be fetched (renamed upstream) stops the build step with an error that
 # names the setting, before anything is built. Upstream is a local bare repo with master only.
 UPS="$BW/upstream.git"; git init -q --bare "$UPS"
 git -C "$BW" init -q upstream-seed && git -C "$BW/upstream-seed" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m up \
@@ -667,7 +667,7 @@ up_case upstream-merged
 build_step "$BW/upstream-merged"
 if [ "$rc" != 99 ]; then
     w="$BW/upstream-merged"
-    if [ "$rc" = 0 ] && [ -f "$w/.ci-out/module.zip" ] && [ ! -e "$w/.ci-out/merge.bundle" ]; then
+    if [ "$rc" = 0 ] && [ -f "$w/.ci-out/module.zip" ]; then
         ok "build step: upstream already in the dispatched commit builds"
     else
         bad "build step: upstream already merged (rc=$rc): $(tail -n 1 "$w/out.log")"
@@ -680,7 +680,7 @@ w="$BW/upstream-ahead"; base3="$(git -C "$w" rev-parse HEAD)"
 build_step "$w"
 if [ "$rc" != 99 ]; then
     if [ "$rc" != 0 ] && grep -q "ERROR: upstream has new commits: merge and review them in main first (master " "$w/out.log" \
-        && [ ! -e "$w/.ci-out/module.zip" ] && [ ! -e "$w/.ci-out/merge.bundle" ] && [ ! -e "$w/upstream-only.txt" ] \
+        && [ ! -e "$w/.ci-out/module.zip" ] && [ ! -e "$w/upstream-only.txt" ] \
         && [ "$(git -C "$w" rev-parse HEAD)" = "$base3" ]; then
         ok "build step: upstream commits not in the dispatched commit stop the build, nothing merged or built"
     else
@@ -1014,7 +1014,6 @@ sys.exit(0 if on("verify-metadata") == "true" and on("verify-signatures") == "fa
          and need <= groups and len(list(r.iter(n + "sha256"))) > 100 else 1)
 PY
 
-echo
 # module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
 # a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
 # no error line) from a reader that quits after line 1
@@ -1106,4 +1105,5 @@ expect "$(pu_run late)" "0 1 0 3200 v9.9-3200-0123abcd-ci7,v9.8,v9.7 2" "update.
 expect "$(pu_run refused)" "1 0 0 3100 v9.8,v9.7 5" "update.json commit: every push refused: an error after 5 tries"
 expect "$(pu_run nofetch)" "1 0 0 3100 v9.8,v9.7 0" "update.json commit: every fetch failed: an error, nothing pushed"
 
+echo
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

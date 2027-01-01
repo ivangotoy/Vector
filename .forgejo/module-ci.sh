@@ -8,8 +8,9 @@
 #                                   publish -> commit update.json (made anew on the new tip, 5
 #                                   tries at most, when main moved before the push)
 #                                   The release body names the run, the commit, the versionCode,
-#                                   the zip's sha256 and the commits of main since the newest
+#                                   the zip's sha256, the commits of main since the newest
 #                                   release ("Changes since <tag>", first parent, feed commits left out)
+#                                   and the changelog section (CHANGELOG_PATH), if there is one
 # The release step runs this script and the config as fetched from the dispatched
 # commit, never the copies in the build workspace. A failure before publish
 # deletes the draft once the forge confirms it is still one (a lost reply to the
