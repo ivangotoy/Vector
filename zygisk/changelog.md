@@ -1,3 +1,12 @@
+### Fork fixes after v2.2 (3453-93284b80-ivangotoy-Vector)-ci21
+
+*   **The code of a module is no longer parsed as root.** The daemon read every DEX file of a module itself, and a damaged or crafted one ended it until the next boot. `bin/dex_obfuscate` does that now, a small program without rights and with limits on memory and CPU time. A module whose DEX it cannot handle stays switched on but is not loaded, and the log names it; the framework, the manager and the other modules go on.
+*   **One app cannot take the others along.** Every process gets its own copy of the framework's and the modules' code, so an app cannot make it unreadable for the processes started after it. A call from an app or a module that fails with an error no longer ends the daemon, and very long preference group names no longer fill its memory.
+*   **A scope request is shown in full or refused.** Approve grants every app the module asks for, so a request with more names than a notification can hold is refused and the module is told. The system framework comes first in the list.
+*   **Restore asks before it writes.** The manager lists the modules and scopes of the backup first. A module that was off in the backup stays off; restoring its scope used to switch it on.
+
+---
+
 Vector 2.2 is a hotfix for 2.1, and it brings libxposed API 102 — where a module can be swapped out without taking the process down with it.
 
 > [!IMPORTANT]
