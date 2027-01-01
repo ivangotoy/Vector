@@ -1,5 +1,24 @@
 [
   {
+    "id": 3472,
+    "tag_name": "v2.2-3472-0f93b5aa-ivangotoy-Vector-ci27",
+    "name": "Vector v2.2 (3472-0f93b5aa-ivangotoy-Vector)-ci27",
+    "prerelease": false,
+    "target_commitish": "0f93b5aabbd51c6418608511746a1251bade24aa",
+    "published_at": "2027-01-01T18:04:55Z",
+    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3472-0f93b5aa-ivangotoy-Vector-ci27",
+    "body": "Built by [module-release #27](https://git.digtvbg.com/ivangotoy/Vector/actions/runs/27) from [0f93b5aabbd5](https://git.digtvbg.com/ivangotoy/Vector/commit/0f93b5aabbd51c6418608511746a1251bade24aa) (JingMatrix/Vector@master 7afa2b83a37c).\nversionCode 3472\nsha256 a3b3ccc8e54b5d78e8f3ff026ee1ca972fa8a63b77d4eaa6d3b2d51b6f93e772  `Vector-v2.2-3472-0f93b5aa-ivangotoy-Vector-ci27.zip`\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json\n\nChanges since `v2.2-3453-93284b80-ivangotoy-Vector-ci21`:\n- changelog: what changed for users since the last release of this fork ([0f93b5aa](https://git.digtvbg.com/ivangotoy/Vector/commit/0f93b5aabbd51c6418608511746a1251bade24aa))\n- daemon: guard every binder an app can call against an Error ([9c17885a](https://git.digtvbg.com/ivangotoy/Vector/commit/9c17885a9d0f2614710c767f5c5a60724b6001cb))\n- daemon: hold the scope prompt to 1024 characters on every Android ([e3b29a4d](https://git.digtvbg.com/ivangotoy/Vector/commit/e3b29a4d93598f2be907b30d1938533249c5ae24))\n- daemon: parse a module's dex in a program without rights ([e1e1141f](https://git.digtvbg.com/ivangotoy/Vector/commit/e1e1141f4f4a1a2fd0bd1bcf6070db595967927a))\n- manager: show what a backup switches on before restoring it ([83178656](https://git.digtvbg.com/ivangotoy/Vector/commit/831786566d55f64b0560f296456036e3eee00aa5))\n- daemon: keep a hooked app or a module from ending or emptying the daemon ([4513dd00](https://git.digtvbg.com/ivangotoy/Vector/commit/4513dd007b1c7498f8038822db7b8f563ff3329e))\n- ci: run the offline tests as the build user ([0ee4c4ef](https://git.digtvbg.com/ivangotoy/Vector/commit/0ee4c4efb647610fca719023d29ccedc4af7381f))\n- module-ci.sh: hold the version and source note of the zip against the commit ([da8b1880](https://git.digtvbg.com/ivangotoy/Vector/commit/da8b1880542c9dc7be649afc6a1063f80021a3a6))\n- module-ci.sh: close the runner's command files to the build user ([c43bf430](https://git.digtvbg.com/ivangotoy/Vector/commit/c43bf430e39ef7a79c5e704f3293ed05311b67d1))\n- README: the debug build rule for bug reports is upstream's ([4c4fb661](https://git.digtvbg.com/ivangotoy/Vector/commit/4c4fb6615190b8e1e7b5cbbca7cefd7647fc5bbe))\n- issue forms: ask for a release of this fork, in the one form Forgejo offers ([fb476622](https://git.digtvbg.com/ivangotoy/Vector/commit/fb476622157e8ad77134aebe79adbd162695375d))\n- issue form of this fork: upstream's asks for a build of upstream's GitHub Actions ([7010b102](https://git.digtvbg.com/ivangotoy/Vector/commit/7010b1020154309cebf42bc1e0ffe42281d2c92c))\n- release tests: drop the checks for merge.bundle, which nothing writes any more ([21c65f92](https://git.digtvbg.com/ivangotoy/Vector/commit/21c65f9268ba6ca4950c64ef509ceb478c47fdd3))\n- docs: the READMEs and a WebView comment say what this fork does ([b5885f14](https://git.digtvbg.com/ivangotoy/Vector/commit/b5885f14763b70e87a64864f65a1874bd9e8dfb7))\n- module-ci.sh: redo the update.json commit when main moved before its push ([73b07e4f](https://git.digtvbg.com/ivangotoy/Vector/commit/73b07e4f3ab8af33f4ec60379729e131912ca61f))\n- module-ci.sh: the changelog section of the release goes into its body ([b32bf39e](https://git.digtvbg.com/ivangotoy/Vector/commit/b32bf39e1a5eeb0491f7165a6d9c5b7b76548616))\n- module-ci.sh: prop_get reads to the end so sed cannot die of SIGPIPE ([c5799302](https://git.digtvbg.com/ivangotoy/Vector/commit/c5799302a75933559edb30ec29c1c7b784d30612))\n- module-ci.sh: read the build description without a pipe reader that quits early ([1c86dc36](https://git.digtvbg.com/ivangotoy/Vector/commit/1c86dc368523c3715c97f1ab6afa7e11fffc78be))\n\n### Fork fixes after v2.2 (3453-93284b80-ivangotoy-Vector)-ci21\n\n*   **The code of a module is no longer parsed as root.** The daemon read every DEX file of a module itself, and a damaged or crafted one ended it until the next boot. `bin/dex_obfuscate` does that now, a small program without rights and with limits on memory and CPU time. A module whose DEX it cannot handle stays switched on but is not loaded, and the log names it; the framework, the manager and the other modules go on.\n*   **One app cannot take the others along.** Every process gets its own copy of the framework's and the modules' code, so an app cannot make it unreadable for the processes started after it. A call from an app or a module that fails with an error no longer ends the daemon, and very long preference group names no longer fill its memory.\n*   **A scope request is shown in full or refused.** Approve grants every app the module asks for, so a request with more names than a notification can hold is refused and the module is told. The system framework comes first in the list.\n*   **Restore asks before it writes.** The manager lists the modules and scopes of the backup first. A module that was off in the backup stays off; restoring its scope used to switch it on.",
+    "assets": [
+      {
+        "id": 3472,
+        "name": "Vector-v2.2-3472-Release.zip",
+        "size": 7792799,
+        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3472-0f93b5aa-ivangotoy-Vector-ci27/Vector-v2.2-3472-0f93b5aa-ivangotoy-Vector-ci27.zip",
+        "digest": "sha256:a3b3ccc8e54b5d78e8f3ff026ee1ca972fa8a63b77d4eaa6d3b2d51b6f93e772"
+      }
+    ]
+  },
+  {
     "id": 3453,
     "tag_name": "v2.2-3453-93284b80-ivangotoy-Vector-ci21",
     "name": "Vector v2.2 (3453-93284b80-ivangotoy-Vector)-ci21",
@@ -205,25 +224,6 @@
         "size": 7464183,
         "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3358-bb22c77d-ivangotoy-Vector-ci8/Vector-v2.2-3358-bb22c77d-ivangotoy-Vector-ci8.zip",
         "digest": "sha256:d317b25cbc6555e7f2c5e45fb5aeef1127e2d69c79971999ba70fc4d4f98c425"
-      }
-    ]
-  },
-  {
-    "id": 3356,
-    "tag_name": "v2.2-3356-32447954-ivangotoy-Vector-ci7",
-    "name": "Vector v2.2 (3356-32447954-ivangotoy-Vector)-ci7",
-    "prerelease": false,
-    "target_commitish": "3244795404139695721bc9f1f36c7cfd55bb019b",
-    "published_at": "2026-11-25T19:56:49Z",
-    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3356-32447954-ivangotoy-Vector-ci7",
-    "body": "Built by module-release #7 from 324479540413 (JingMatrix/Vector@master 6f6b976e3315).\nversionCode 3356\nsha256 fcac04289d45aeb006d526fccdb33a5a982203c6c8e1dcecfe5f6273eeedc3dc  Vector-v2.2-3356-32447954-ivangotoy-Vector-ci7.zip\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json",
-    "assets": [
-      {
-        "id": 3356,
-        "name": "Vector-v2.2-3356-Release.zip",
-        "size": 7464499,
-        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3356-32447954-ivangotoy-Vector-ci7/Vector-v2.2-3356-32447954-ivangotoy-Vector-ci7.zip",
-        "digest": "sha256:fcac04289d45aeb006d526fccdb33a5a982203c6c8e1dcecfe5f6273eeedc3dc"
       }
     ]
   }
