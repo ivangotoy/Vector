@@ -529,9 +529,10 @@ cat > "$BW/bin/setpriv" <<'EOF'
 #!/bin/sh
 case " $* " in
   *" kill "*)
-    echo "kill-requested $*" >> "$SETPRIV_LOG"
+    echo "kill-requested $*" >> "${0%/*}/log"
+    env | sed -n 's/^\([^=]*\(TOKEN\|SIGN_\)[^=]*\)=.*/token-seen \1/p' >> "${0%/*}/log"
     case " $* " in *" --clear-groups kill -9 -- -1 ") exit 0 ;; esac
-    echo "kill-refused $*" >> "$SETPRIV_LOG"; exit 1 ;;
+    echo "kill-refused $*" >> "${0%/*}/log"; exit 1 ;;
 esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 # the build user's environment holds none of this test's variables: the one command allowed is
@@ -539,7 +540,7 @@ while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 [ "$#" = 4 ] && [ "$1" = bash ] && [ "$2" = "$4/.forgejo/module-ci.sh" ] && [ "$3" = build-user ] && exec "$@"
 echo "setpriv stub: refused $*" >&2; exit 1
 EOF
-printf '#!/bin/sh\necho "kill-stub $*" >> "$SETPRIV_LOG"\nexit 1\n' > "$BW/bin/kill"
+printf '#!/bin/sh\necho "kill-stub $*" >> "${0%%/*}/log"\nexit 1\n' > "$BW/bin/kill"
 printf '#!/bin/sh\nexit 0\n' > "$BW/bin/chown"
 chmod 755 "$BW/bin/setpriv" "$BW/bin/kill" "$BW/bin/chown"
 # build_step <workspace> [VAR=value...]: module-ci.sh build in <workspace> with the stubs first on
@@ -551,8 +552,9 @@ build_step() {
         || [ "$(PATH="$BW/bin:$PATH" type -P kill)" != "$BW/bin/kill" ]; then
         bad "build step in $w: setpriv/kill stubs not first on PATH, not run"; rc=99; return 0
     fi
-    : > "$w/setpriv.log"
-    (cd "$w" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" \
+    # the stubs write through a link beside them: the kill gets no variable of this test
+    : > "$w/setpriv.log"; ln -sfn "$w/setpriv.log" "$BW/bin/log"
+    (cd "$w" && env PATH="$BW/bin:$PATH" \
         MODULE_CI_PROC="$BW/proc-empty" MODULE_CI_KILL_WAIT=2 "$@" SERVER_URL=https://forge.example \
         REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
 }
@@ -590,6 +592,42 @@ build_step "$w"
 if [ "$rc" != 99 ]; then
     expect "$rc:$(cat "$w/.ci-out/module.zip" 2>/dev/null)" "0:$w/.ci-home/gradle" "build step: GRADLE_USER_HOME is the workspace's own"
 fi
+
+# The runner gives the Release step, which has the release token, what the command files of the
+# Build step hold (forgejo-runner 13.3.0, act/runner/step.go: mode 0666 in one folder). The build
+# user must not reach them, a changed one stops the step, and the kill that runs as the build user
+# carries none of the step's tokens or signing secrets.
+# cmd_case <id> <name> <statements run by build()> <done|text of the error> [setup statements]
+cmd_case() {
+    local w="$BW/cmd-$1" act="$BW/act-$1" f want got
+    mkdir -p "$w/.forgejo" "$act"; chmod 755 "$act"
+    for f in env path output state summary; do : > "$act/$f"; chmod 666 "$act/$f"; done
+    cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+    printf 'ACT=%q\nbuild() { echo zip > "$OUT/module.zip"; stat -c %%a "$ACT"/* > "$OUT/modes"; %s; }\n' "$act" "$3" > "$w/.forgejo/module-ci.conf"
+    (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
+    local names=(GITHUB_ENV="$act/env" GITHUB_PATH="$act/path" GITHUB_OUTPUT="$act/output" GITHUB_STATE="$act/state" GITHUB_STEP_SUMMARY="$act/summary")
+    eval "${5:-:}"
+    build_step "$w" GITHUB_ACTIONS=true FORGEJO_TOKEN=made-up GITHUB_TOKEN=made-up SIGN_KEY_PASSWORD=made-up ${names[@]+"${names[@]}"}
+    [ "$rc" = 99 ] && return
+    if [ "$4" = done ]; then
+        want="rc=0 modes=600 600 600 600 600 "
+        got="rc=$rc modes=$(tr '\n' ' ' < "$w/.ci-out/modes")"
+        grep -q '^kill-requested ' "$w/setpriv.log" || got="$got(no kill recorded)"
+        ! grep -q '^token-seen ' "$w/setpriv.log" || got="$got(secrets in the environment of the kill)"
+    else
+        want="rc=1 error desc=no"
+        got="rc=$rc $(grep '^ERROR: ' "$w/out.log" | grep -qF -e "$4" && echo error || echo no-error) desc=$([ -e "$w/.ci-out/desc" ] && echo yes || echo no)"
+    fi
+    expect "$got" "$want" "build step command files: $2"
+}
+cmd_case plain "closed to the build user, and no secret in the kill's environment" : done
+for f in env path output state summary; do
+    cmd_case "add-$f" "a line added to $f stops the step" "echo BASH_ENV=/evil >> \"\$ACT/$f\"" "command files were changed"
+done
+cmd_case swap "another file in the place of env stops the step" 'cp "$ACT/env" "$ACT/n"; chmod 600 "$ACT/n"; mv "$ACT/n" "$ACT/env"' "command files were changed"
+cmd_case folder "a folder others can write in stops the step" : "others can write in the folder" 'chmod 777 "$act"'
+cmd_case link "a link stops the step" : "is not a regular file of this user" 'mv "$act/env" "$act/real"; ln -s real "$act/env"'
+cmd_case none "a runner that names no files stops the step" : "the runner names no GITHUB_ENV" 'names=()'
 
 # Root reads upstream-desc and writes desc in OUT after the build: a link the build user left
 # there, or OUT itself replaced by a link, fails the step instead of reaching another file.

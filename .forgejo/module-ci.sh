@@ -105,6 +105,27 @@ if [ "$MODE" = build ]; then
     fi
     mkdir -p "$WORK/.ci-home"
     chown -R "$BUILD_UID:$BUILD_UID" "$WORK" "$OUT"
+    # The runner makes its command files with mode 0666 and gives the next step, which has the release
+    # token, the variables and PATH entries they hold: they are closed to the build user, and after his
+    # end must be what they were. FORGEJO_* names the same files (forgejo-runner 13.3.0,
+    # act/runner/step.go)
+    CMD_FILES=() CMD_STATE=""
+    cmd_state() { stat -c '%n %d:%i %f %u:%g' -- "${CMD_FILES[@]}" && sha256sum -- "${CMD_FILES[@]}"; }
+    for v in GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY; do
+        f="${!v:-}"
+        if [ -z "$f" ]; then
+            case "$v:${GITHUB_ACTIONS:-}:${FORGEJO_ACTIONS:-}:" in
+                GITHUB_ENV:*true:*|GITHUB_PATH:*true:*) die "the runner names no $v: its command files cannot be closed to the build user" ;;
+            esac
+            continue
+        fi
+        [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || die "$v: $f is not a regular file of this user"
+        d="$(dirname -- "$f")"
+        [ -O "$d" ] && [ $((0$(stat -L -c %a -- "$d") & 022)) = 0 ] || die "$v: others can write in the folder of $f"
+        chmod 0600 -- "$f"
+        CMD_FILES+=("$f")
+    done
+    [ "${#CMD_FILES[@]}" = 0 ] || CMD_STATE="$(cmd_state)"
     log "building $BASE_SHA as uid $BUILD_UID"
     # Gradle's home is this workspace's own: a shared one is writable by every module repo's build
     # user, and an init script or cached jar one repo's build code leaves there runs in the next
@@ -137,6 +158,8 @@ if [ "$MODE" = build ]; then
     # SIGKILL is delivered, not waited for: the build user's processes are looked for until none
     # is left, so nothing still writes OUT while root reads it. Every thread is looked at, not only
     # the thread group leader: a leader that exited is a zombie while another thread still runs.
+    # The kill runs as the build user, whose code can read its environment: that holds PATH only, not
+    # the forge's automatic token.
     # MODULE_CI_PROC and MODULE_CI_KILL_WAIT (seconds) are for the offline tests.
     proc="${MODULE_CI_PROC:-/proc}" wait_s="${MODULE_CI_KILL_WAIT:-30}" n=0
     build_user_left() {
@@ -153,12 +176,13 @@ if [ "$MODE" = build ]; then
         return 1
     }
     while :; do
-        setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
+        env -i PATH="$PATH" setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
         build_user_left || break
         [ "$n" -lt "$wait_s" ] || die "processes of uid $BUILD_UID still run ${wait_s}s after the build (MODULE_CI_KILL_WAIT)"
         n=$((n + 1)); sleep 1
     done
     [ "${build_rc:-0}" = 0 ] || die "build failed"
+    [ -z "$CMD_STATE" ] || [ "$(cmd_state 2>&1)" = "$CMD_STATE" ] || die "the runner's command files were changed during the build"
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,
     # for each name, nothing or a regular file are used.
