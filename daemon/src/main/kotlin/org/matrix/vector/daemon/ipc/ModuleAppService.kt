@@ -5,8 +5,10 @@ import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.os.SharedMemory
 import android.os.SystemClock
 import android.util.Log
 import io.github.libxposed.service.HookedProcess
@@ -435,6 +437,19 @@ class ModuleAppService(private val loadedModule: LoadedModule) : IXposedService.
         .onFailure { Log.w(TAG, "Failed to release the provider reference for $authority", it) }
   }
 
+  /**
+   * Binder hands a RuntimeException back to the caller, but an Error ends the daemon. Reading what
+   * the module sent can throw one: an array or list length it made up, or nesting without end.
+   */
+  override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+      try {
+        super.onTransact(code, data, reply, flags)
+      } catch (e: Error) {
+        Log.e(TAG, "Transaction $code of ${loadedModule.packageName} failed", e)
+        // One of the few types Parcel.writeException can carry to the caller.
+        throw IllegalStateException("The request could not be processed: ${e.javaClass.name}")
+      }
+
   private fun ensureModule(): Int {
     val appId = Binder.getCallingUid() % PER_USER_RANGE
     if (loadedModule.appId != appId) {
@@ -633,7 +648,14 @@ class ModuleAppService(private val loadedModule: LoadedModule) : IXposedService.
               answered.countDown()
             }
           }
-      binder.hotReload(loadedModule.packageName, data, newModule, callbackStub)
+      val copies = mutableListOf<SharedMemory>()
+      try {
+        binder.hotReload(
+            loadedModule.packageName, data, withOwnDexes(newModule, copies), callbackStub)
+      } finally {
+        // The call has written its parcel, which holds duplicates of these descriptors.
+        copies.forEach { it.close() }
+      }
 
       // Bounded, because the callee runs arbitrary module code and binder has no timeout of its
       // own: without this a module that never returns from onHotReloading would leave the target

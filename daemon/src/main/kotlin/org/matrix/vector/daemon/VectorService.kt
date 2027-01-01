@@ -439,7 +439,7 @@ object VectorService : IVectorDaemon.Stub() {
     val packageName = parts[0]
     val userId = parts[1].toIntOrNull() ?: return
 
-    // Everything the one prompt asked about, in the order it listed them. ',' cannot occur in a
+    // Everything the one prompt asked about, in the order of its tag. ',' cannot occur in a
     // package name, so this is the list the module named and not a guess at it.
     val scopePackageNames =
         data.path?.substring(1)?.split(",")?.filter { it.isNotEmpty() } ?: return // strip '/'

@@ -56,6 +56,17 @@ private const val SCOPE_REQUEST_TIMEOUT_MS = 60L * 60 * 1000
  */
 private const val MAX_OPEN_SCOPE_REQUESTS_PER_MODULE = 16
 
+/**
+ * How many characters of a notification's text Android shows. `Notification.safeCharSequence` cuts
+ * the rest without a mark.
+ */
+internal fun notificationTextLimit(sdk: Int): Int =
+    if (sdk >= Build.VERSION_CODES.R) 1024 else 5 * 1024
+
+/** The packages as the prompt lists them: the framework first, as it is the most to give away. */
+internal fun scopePromptList(scopePkgs: List<String>): String =
+    scopePkgs.sortedByDescending { it == "system" }.joinToString()
+
 object NotificationManager {
   val openManagerAction = UUID.randomUUID().toString()
   val moduleScopeAction = UUID.randomUUID().toString()
@@ -377,6 +388,25 @@ object NotificationManager {
       scopePkgs: List<String>,
       callback: IXposedScopeCallback
   ) {
+    val context = FakeContext()
+    val userName = userManager?.getUserName(moduleUserId) ?: moduleUserId.toString()
+    val text =
+        context.getString(
+            R.string.xposed_module_request_scope_content,
+            modulePkg,
+            userName,
+            scopePromptList(scopePkgs))
+    // Approve grants the whole list, so a list the user cannot see to its end is not asked about.
+    if (text.length > notificationTextLimit(Build.VERSION.SDK_INT)) {
+      Log.w(TAG, "$modulePkg asks for more packages than a prompt can show: ${scopePkgs.size}")
+      runCatching {
+            callback.onScopeRequestFailed(
+                "The request is too long to be shown in full. Ask for fewer packages at a time")
+          }
+          .onFailure { Log.w(TAG, "Could not tell $modulePkg its request was refused", it) }
+      return
+    }
+
     val tag = scopeTag(modulePkg, moduleUserId, scopePkgs)
     // Registered before the notification is built, let alone posted: the buttons are live from the
     // moment the platform accepts it, and a prompt the receiver does not know about is one whose
@@ -403,9 +433,6 @@ object NotificationManager {
       abandonScopeRequest(
           it, "Scope request dropped: too many are waiting for an answer on this device")
     }
-
-    val context = FakeContext()
-    val userName = userManager?.getUserName(moduleUserId) ?: moduleUserId.toString()
 
     fun createActionIntent(actionParams: String, requestCode: Int): PendingIntent {
       val intent =
@@ -435,12 +462,7 @@ object NotificationManager {
     val notif =
         Notification.Builder(context, SCOPE_CHANNEL_ID)
             .setContentTitle(context.getString(R.string.xposed_module_request_scope_title))
-            .setContentText(
-                context.getString(
-                    R.string.xposed_module_request_scope_content,
-                    modulePkg,
-                    userName,
-                    scopePkgs.joinToString()))
+            .setContentText(text)
             .setSmallIcon(getNotificationIcon())
             .addAction(
                 Notification.Action.Builder(
@@ -475,20 +497,13 @@ object NotificationManager {
             .setTimeoutAfter(SCOPE_REQUEST_TIMEOUT_MS)
             .setAutoCancel(true)
             .setStyle(
-                Notification.BigTextStyle()
-                    .bigText(
-                        context.getString(
-                            R.string.xposed_module_request_scope_content,
-                            modulePkg,
-                            userName,
-                            // The whole list, wrapped over as many lines as it takes. Approve
-                            // answers for all of it at once, so all of it is what the user is
-                            // agreeing to; the collapsed line above is one line whatever we put in
-                            // it, and this is where a request naming more packages than fit there
-                            // becomes readable. Comma-separated rather than one per line because
-                            // the string this fills is a sentence and the list sits mid-way
-                            // through it.
-                            scopePkgs.joinToString())))
+                // The whole list, wrapped over as many lines as it takes. Approve answers for all
+                // of it at once, so all of it is what the user is agreeing to; the collapsed line
+                // above is one line whatever we put in it, and this is where a request naming more
+                // packages than fit there becomes readable. Comma-separated rather than one per
+                // line because the string this fills is a sentence and the list sits mid-way
+                // through it.
+                Notification.BigTextStyle().bigText(text))
             .build()
             .apply { extras.putString("android.substName", BuildConfig.FRAMEWORK_NAME) }
 

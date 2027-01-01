@@ -5,6 +5,7 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.RemoteException
+import android.os.SharedMemory
 import android.util.Log
 import io.github.libxposed.service.HookedProcess
 import java.util.concurrent.ConcurrentHashMap
@@ -224,13 +225,23 @@ object FrameworkService : IFrameworkService.Stub() {
     Log.d(TAG, "Process channel attached for ${info.processName} (pid=${info.key.pid})")
   }
 
+  // The dex copies in the reply this thread is writing; [onTransact] closes them.
+  private val replyCopies = ThreadLocal.withInitial { mutableListOf<SharedMemory>() }
+
   override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
     when (code) {
       DEX_TRANSACTION_CODE -> {
-        val shm = FileSystem.getPreloadDex(ConfigCache.state.isDexObfuscateEnabled) ?: return false
-        reply?.writeNoException()
-        reply?.let { shm.writeToParcel(it, 0) }
-        reply?.writeLong(shm.size.toLong())
+        val shared =
+            FileSystem.getPreloadDex(ConfigCache.state.isDexObfuscateEnabled) ?: return false
+        val copy =
+            runCatching { copyDex(shared) }
+                .onFailure { Log.e(TAG, "Failed to copy the framework dex", it) }
+                .getOrNull() ?: return false
+        copy.use { shm ->
+          reply?.writeNoException()
+          reply?.let { shm.writeToParcel(it, 0) }
+          reply?.writeLong(shm.size.toLong())
+        }
         return true
       }
       OBFUSCATION_MAP_TRANSACTION_CODE -> {
@@ -245,7 +256,17 @@ object FrameworkService : IFrameworkService.Stub() {
         return true
       }
     }
-    return super.onTransact(code, data, reply, flags)
+    // The stub writes what getModules returned into the reply before it comes back here, and
+    // writing a SharedMemory duplicates its descriptor: the reply no longer needs the copies, sent
+    // or not.
+    try {
+      return super.onTransact(code, data, reply, flags)
+    } finally {
+      replyCopies.get()?.run {
+        forEach { it.close() }
+        clear()
+      }
+    }
   }
 
   fun registerHeartBeat(uid: Int, pid: Int, processName: String, heartBeat: IBinder): Boolean {
@@ -279,10 +300,20 @@ object FrameworkService : IFrameworkService.Stub() {
     return ConfigCache.getModulesForProcess(info.processName, info.key.uid)
   }
 
-  override fun getModules() =
-      getAllModules().filter { !it.code.legacy }.also { recordHotReloadTargets(ensureRegistered(), it) }
+  /** [modules] with their own dexes. One that cannot be copied is left out; the others load. */
+  private fun forCaller(modules: List<LoadedModule>): List<LoadedModule> =
+      modules.mapNotNull { module ->
+        runCatching { withOwnDexes(module, replyCopies.get()!!) }
+            .onFailure { Log.e(TAG, "Failed to copy the dexes of ${module.packageName}", it) }
+            .getOrNull()
+      }
 
-  override fun getLegacyModules() = getAllModules().filter { it.code.legacy }
+  override fun getModules() =
+      forCaller(getAllModules().filter { !it.code.legacy }).also {
+        recordHotReloadTargets(ensureRegistered(), it)
+      }
+
+  override fun getLegacyModules() = forCaller(getAllModules().filter { it.code.legacy })
 
   override fun isLogMuted(): Boolean = !ManagerService.isVerboseLogEnabled()
 

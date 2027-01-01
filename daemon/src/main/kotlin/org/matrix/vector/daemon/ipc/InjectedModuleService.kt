@@ -61,7 +61,8 @@ class InjectedModuleService(private val packageName: String) : IModuleService.St
     bundle.putSerializable(
         "map", PreferenceStore.getModulePrefs(packageName, userId, group) as Serializable)
 
-    if (callback != null) {
+    // The name is kept as long as the subscription, so its length has to be bounded too.
+    if (callback != null && group.length <= MAX_GROUP_NAME_LENGTH) {
       val subscriber =
           Subscriber(userId, callback, Binder.getCallingPid(), nextSeq.getAndIncrement())
       // One process may hold at most MAX_SUBSCRIBERS_PER_PROCESS per group and
@@ -136,6 +137,9 @@ internal const val MAX_SUBSCRIBERS_PER_PROCESS = 16
 
 /** Subscribers one process may hold over all groups before its oldest are dropped. */
 internal const val MAX_SUBSCRIBERS_PER_PROCESS_TOTAL = 256
+
+/** The longest group name, in characters, a process may subscribe to. */
+internal const val MAX_GROUP_NAME_LENGTH = 1024
 
 /** The [keep] newest of [seqs] stay; the rest, oldest first, are returned. */
 internal fun oldestBeyondCap(seqs: List<Long>, keep: Int): List<Long> {
