@@ -57,11 +57,10 @@ private const val SCOPE_REQUEST_TIMEOUT_MS = 60L * 60 * 1000
 private const val MAX_OPEN_SCOPE_REQUESTS_PER_MODULE = 16
 
 /**
- * How many characters of a notification's text Android shows. `Notification.safeCharSequence` cuts
- * the rest without a mark.
+ * How many characters of a notification's text every Android keeps. `Notification.safeCharSequence`
+ * cuts the rest without a mark, on 8.1 to 10 at 5120 or, with later security patches, at 1024 too.
  */
-internal fun notificationTextLimit(sdk: Int): Int =
-    if (sdk >= Build.VERSION_CODES.R) 1024 else 5 * 1024
+internal const val NOTIFICATION_TEXT_LIMIT = 1024
 
 /** The packages as the prompt lists them: the framework first, as it is the most to give away. */
 internal fun scopePromptList(scopePkgs: List<String>): String =
@@ -396,8 +395,9 @@ object NotificationManager {
             modulePkg,
             userName,
             scopePromptList(scopePkgs))
-    // Approve grants the whole list, so a list the user cannot see to its end is not asked about.
-    if (text.length > notificationTextLimit(Build.VERSION.SDK_INT)) {
+    // Approve grants the whole list, so a list Android would cut without a mark is not asked about.
+    // A long one can still be shortened on the screen, with a mark.
+    if (text.length > NOTIFICATION_TEXT_LIMIT) {
       Log.w(TAG, "$modulePkg asks for more packages than a prompt can show: ${scopePkgs.size}")
       runCatching {
             callback.onScopeRequestFailed(
@@ -497,12 +497,12 @@ object NotificationManager {
             .setTimeoutAfter(SCOPE_REQUEST_TIMEOUT_MS)
             .setAutoCancel(true)
             .setStyle(
-                // The whole list, wrapped over as many lines as it takes. Approve answers for all
-                // of it at once, so all of it is what the user is agreeing to; the collapsed line
-                // above is one line whatever we put in it, and this is where a request naming more
-                // packages than fit there becomes readable. Comma-separated rather than one per
-                // line because the string this fills is a sentence and the list sits mid-way
-                // through it.
+                // The whole list, wrapped over as many lines as the screen gives it. Approve
+                // answers for all of it at once, so all of it is what the user is agreeing to; the
+                // collapsed line above is one line whatever we put in it, and this is where a
+                // request naming more packages than fit there becomes readable. Comma-separated
+                // rather than one per line because the string this fills is a sentence and the list
+                // sits mid-way through it.
                 Notification.BigTextStyle().bigText(text))
             .build()
             .apply { extras.putString("android.substName", BuildConfig.FRAMEWORK_NAME) }
