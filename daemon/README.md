@@ -10,7 +10,7 @@ The daemon is organized into discrete packages handling IPC, state management, O
 
 ```text
 src/main/
-├── jni/                      # Native C++ implementations (dex2oat wrapper, logcat parser)
+├── jni/                      # Native C++ implementations (dex2oat wrapper, logcat parser, dex_obfuscate)
 └── kotlin/org/matrix/vector/daemon/
     ├── data/                 # SQLite schema, immutable state cache, and file operations
     ├── env/                  # UNIX domain socket servers and native process monitors
@@ -28,6 +28,7 @@ To handle concurrent IPC requests without starving Android Binder thread pools, 
 
 * Immutable State Container: The `DaemonState` data class holds a frozen snapshot of all enabled modules and process scopes. IPC threads read from this object without acquiring locks.
 * Atomic Swaps: When the underlying SQLite database changes, the daemon triggers a conflated channel request. A background coroutine queries the database, computes the new module topology, instantiates a new `DaemonState`, and atomically swaps the reference in `ConfigCache`.
+* Module DEX files: `FileSystem.loadModule` copies them into `SharedMemory`. With obfuscation on, the daemon does not parse them itself: each one goes through `bin/dex_obfuscate`, a program without rights and with limits on memory and CPU time, and a module whose DEX gets no usable result from it is not loaded.
 * Preference Isolation: High-frequency module preference reads and writes are decoupled from the core state. Managed by `PreferenceStore`, preferences are serialized as binary blobs and pushed as differential updates to modules, preventing unnecessary cache rebuilds.
 
 ## Scope Configuration

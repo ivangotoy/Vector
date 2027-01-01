@@ -16,9 +16,13 @@ import android.util.Log
 import hidden.HiddenApiBridge
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.channels.Channels
 import java.nio.channels.FileChannel
+import java.nio.channels.ReadableByteChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -48,6 +52,23 @@ private const val TAG = "VectorFileSystem"
  * to read a `system_file`, which covers both.
  */
 private const val SYSTEM_FILE_CONTEXT = "u:object_r:system_file:s0"
+
+/** What the dexes of one module may hold together after obfuscation. */
+private const val MODULE_DEX_BYTES = 256L shl 20
+
+/** How long after its first dex a further dex of a module is still started. */
+private const val MODULE_DEX_NANOS = 20_000_000_000L
+
+/** The arguments of bin/dex_obfuscate: [signatures], which are in Java form, as a dex has them. */
+internal fun dexSignaturePairs(signatures: Map<String, String>): List<String> =
+    signatures.flatMap { (from, to) -> listOf(from, to) }.map { "L" + it.replace('.', '/') }
+
+/** Fills [buffer], or throws if [channel] ends before. */
+internal fun readFully(channel: ReadableByteChannel, buffer: ByteBuffer) {
+  while (buffer.hasRemaining()) {
+    if (channel.read(buffer) < 0) throw IOException("${buffer.remaining()} bytes are missing")
+  }
+}
 
 /**
  * What came of trying to load a module APK.
@@ -242,7 +263,12 @@ object FileSystem {
     @Suppress("DEPRECATION") Resources(am, null, null)
   }
 
-  /** Loads a single DEX file into SharedMemory, optionally applying obfuscation. */
+  /**
+   * Loads a single DEX file into SharedMemory, optionally applying obfuscation.
+   *
+   * That happens in this process, so only the framework's own dex may ask for it: a module's goes
+   * through [readModuleDex].
+   */
   private fun readDex(inputStream: InputStream, obfuscate: Boolean): SharedMemory {
     var memory = SharedMemory.create(null, inputStream.available())
     val byteBuffer = memory.mapReadWrite()
@@ -258,6 +284,49 @@ object FileSystem {
     }
     memory.setProtect(OsConstants.PROT_READ)
     return memory
+  }
+
+  /**
+   * Loads one DEX file of a module, obfuscated by bin/dex_obfuscate. Throws if that gives no result
+   * or one of more than [maxSize] bytes.
+   *
+   * The slicer trusts its input. In this process a crafted dex would end the daemon or carry memory
+   * of it along. The program needs no watching: it only waits for these two pipes, and the kernel
+   * ends it after 20 s of CPU time.
+   */
+  private fun readModuleDex(inputStream: InputStream, maxSize: Long): SharedMemory {
+    val command =
+        listOf("bin/dex_obfuscate") + dexSignaturePairs(ObfuscationManager.getSignatures())
+    val process =
+        ProcessBuilder(command)
+            .redirectError(File("/dev/null"))
+            .apply { environment().clear() }
+            .start()
+    process.inputStream.use { output ->
+      process.outputStream.use { inputStream.copyTo(it) }
+
+      val channel = Channels.newChannel(output)
+      val header = ByteBuffer.allocate(Long.SIZE_BYTES).order(ByteOrder.nativeOrder())
+      readFully(channel, header)
+      val size = header.getLong(0)
+      if (size !in 1..maxSize) throw IOException("A dex of $size bytes, allowed are $maxSize")
+
+      val memory = SharedMemory.create(null, size.toInt())
+      try {
+        val byteBuffer = memory.mapReadWrite()
+        try {
+          readFully(channel, byteBuffer)
+          if (output.read() >= 0) throw IOException("A dex of more than the $size bytes it has")
+        } finally {
+          SharedMemory.unmap(byteBuffer)
+        }
+        memory.setProtect(OsConstants.PROT_READ)
+        return memory
+      } catch (t: Throwable) {
+        memory.close()
+        throw t
+      }
+    }
   }
 
   /**
@@ -386,33 +455,47 @@ object FileSystem {
 
             if (moduleClassNames.isEmpty()) return ModuleLoad.Unusable
 
+            // Apply obfuscation to them before there are dexes that a failure would leave open
+            if (obfuscate) {
+              val signatures = ObfuscationManager.getSignatures()
+              for (i in moduleClassNames.indices) {
+                val s = moduleClassNames[i]
+                signatures.entries
+                    .firstOrNull { s.startsWith(it.key) }
+                    ?.let { moduleClassNames[i] = s.replace(it.key, it.value) }
+              }
+            }
+
             // Read DEX files
             var secondary = 1
+            var bytesLeft = MODULE_DEX_BYTES
+            val started = System.nanoTime()
             while (true) {
               val entryName = if (secondary == 1) "classes.dex" else "classes$secondary.dex"
               val dexEntry = zip.getEntry(entryName) ?: break
-              zip.getInputStream(dexEntry).use { preLoadedDexes.add(readDex(it, obfuscate)) }
+              zip.getInputStream(dexEntry).use {
+                if (obfuscate) {
+                  if (System.nanoTime() - started > MODULE_DEX_NANOS) {
+                    throw IOException("No time left for $entryName")
+                  }
+                  val dex = readModuleDex(it, bytesLeft)
+                  preLoadedDexes.add(dex)
+                  bytesLeft -= dex.size
+                } else {
+                  preLoadedDexes.add(readDex(it, false))
+                }
+              }
               secondary++
             }
           }
         }
         .onFailure {
           Log.e(TAG, "Failed to load module $apkPath", it)
+          preLoadedDexes.forEach { dex -> dex.close() }
           return ModuleLoad.Unusable
         }
 
     if (preLoadedDexes.isEmpty()) return ModuleLoad.Unusable
-
-    // Apply obfuscation
-    if (obfuscate) {
-      val signatures = ObfuscationManager.getSignatures()
-      for (i in moduleClassNames.indices) {
-        val s = moduleClassNames[i]
-        signatures.entries
-            .firstOrNull { s.startsWith(it.key) }
-            ?.let { moduleClassNames[i] = s.replace(it.key, it.value) }
-      }
-    }
 
     preLoadedApk.apply {
       this.preLoadedDexes = preLoadedDexes

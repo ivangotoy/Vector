@@ -1,9 +1,14 @@
 #pragma once
 
 #include <android/sharedmem.h>
+#include <slicer/reader.h>
 #include <slicer/writer.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#include <map>
+#include <string>
 
 #include "logging.h"
 
@@ -63,3 +68,31 @@ public:
         // which assumes lifecycle ownership of it.
     }
 };
+
+// Replaces the signatures in the strings of a dex, in place, and has the allocator hold the new
+// image. For the framework's own dex in the daemon, for a module's dex only in dex_obfuscate.
+inline dex::u1* obfuscateDexBuffer(const void* dex_data, size_t size,
+                                   const std::map<std::string, std::string>& signatures,
+                                   dex::Writer::Allocator* allocator, size_t* new_size) {
+    dex::Reader reader{reinterpret_cast<const dex::u1*>(dex_data), size};
+    reader.CreateFullIr();
+    auto ir = reader.GetIr();
+
+    LOGD("Mutating strings in-place");
+    // Mutate strings in-place.
+    for (auto& i : ir->strings) {
+        const char* s = i->c_str();
+        for (const auto& signature : signatures) {
+            char* p = const_cast<char*>(strstr(s, signature.first.c_str()));
+            if (p) memcpy(p, signature.second.c_str(), signature.first.length());
+        }
+    }
+
+    dex::Writer writer(ir);
+
+    // CreateImage calls allocator->Allocate()
+    auto* image = writer.CreateImage(allocator, new_size);
+    LOGD("writer.CreateImage returned: %p", image);
+
+    return image;
+}

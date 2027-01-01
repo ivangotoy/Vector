@@ -99,9 +99,17 @@ if [ "$IS64BIT" = true ]; then
     mv "$MODPATH/zygisk/libzygisk.so" "$MODPATH/zygisk/${ABI64}.so"
 fi
 
+# The daemon runs it for the dex of every module, on every Android version
+ui_print "- Extracting dex_obfuscate"
+mkdir -p "$MODPATH/bin"
+if [ "$IS64BIT" = true ]; then
+    extract "$ZIPFILE" "bin/$ABI64/dex_obfuscate" "$MODPATH/bin" true
+else
+    extract "$ZIPFILE" "bin/$ABI32/dex_obfuscate" "$MODPATH/bin" true
+fi
+
 if [ "$API" -ge 29 ]; then
     ui_print "- Extracting dex2oat binaries"
-    mkdir -p "$MODPATH/bin"
 
     # Extract 32-bit binaries
     extract "$ZIPFILE" "bin/$ABI32/dex2oat" "$MODPATH/bin" true

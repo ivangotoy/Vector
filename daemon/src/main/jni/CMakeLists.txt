@@ -17,6 +17,11 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE lsplant_static dex_builder_static android log)
 
+# A program, not a part of the library: it takes the dex of a module apart outside the daemon.
+add_executable(dex_obfuscate dex_obfuscate.cpp)
+target_link_libraries(dex_obfuscate PRIVATE dex_builder_static log)
+target_link_options(dex_obfuscate PRIVATE -s)
+
 if (DEFINED DEBUG_SYMBOLS_PATH)
     message(STATUS "Debug symbols will be placed at ${DEBUG_SYMBOLS_PATH}")
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD

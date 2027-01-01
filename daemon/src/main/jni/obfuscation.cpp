@@ -5,8 +5,6 @@
 #include <fcntl.h>
 #include <jni.h>
 #include <slicer/dex_utf8.h>
-#include <slicer/reader.h>
-#include <slicer/writer.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -168,32 +166,6 @@ Java_org_matrix_vector_daemon_utils_ObfuscationManager_getSignatures(
     return signatures_jni;
 }
 
-static int obfuscateDexBuffer(const void *dex_data, size_t size) {
-    dex::Reader reader{reinterpret_cast<const dex::u1 *>(dex_data), size};
-    reader.CreateFullIr();
-    auto ir = reader.GetIr();
-
-    LOGD("Mutating strings in-place");
-    // Mutate strings in-place.
-    for (auto &i : ir->strings) {
-        const char *s = i->c_str();
-        for (const auto &signature : signatures) {
-            char *p = const_cast<char *>(strstr(s, signature.first.c_str()));
-            if (p) memcpy(p, signature.second.c_str(), signature.first.length());
-        }
-    }
-
-    dex::Writer writer(ir);
-    size_t new_size;
-    DexAllocator allocator;
-
-    // CreateImage calls allocator.Allocate()
-    auto *image = writer.CreateImage(&allocator, &new_size);
-    LOGD("writer.CreateImage returned: %p", image);
-
-    return allocator.GetFd();
-}
-
 extern "C" JNIEXPORT jobject JNICALL
 Java_org_matrix_vector_daemon_utils_ObfuscationManager_obfuscateDex(JNIEnv *env,
                                                                     [[maybe_unused]] jclass clazz,
@@ -250,7 +222,10 @@ Java_org_matrix_vector_daemon_utils_ObfuscationManager_obfuscateDex(JNIEnv *env,
     }
 
     // Process the DEX and obtain a new file descriptor for the output
-    int new_fd = obfuscateDexBuffer(mem, size);
+    DexAllocator allocator;
+    size_t new_size;
+    obfuscateDexBuffer(mem, size, signatures, &allocator, &new_size);
+    int new_fd = allocator.GetFd();
 
     // Safely unmap and close the input buffer mapping
     munmap(mem, size);

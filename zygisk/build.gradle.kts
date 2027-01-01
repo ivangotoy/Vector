@@ -109,6 +109,7 @@ androidComponents {
                     "assemble$variantCapped",
                     ":manager:package$variantCapped",
                     ":daemon:package$variantCapped",
+                    ":daemon:externalNativeBuild$variantCapped",
                     ":dex2oat:externalNativeBuild$variantCapped",
                 )
                 into(tempModuleDir)
@@ -164,6 +165,14 @@ androidComponents {
                     ) {
                         include("**/dex2oat")
                         include("**/liboat_hook.so")
+                    }
+                    from(
+                        project(":daemon")
+                            .layout
+                            .buildDirectory
+                            .dir("intermediates/cmake/$variantLowered/obj")
+                    ) {
+                        include("**/dex_obfuscate")
                     }
                 }
                 val dexOutPath =

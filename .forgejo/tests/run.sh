@@ -2,7 +2,8 @@
 # Offline checks of this fork's release pipeline and module scripts, made-up values only:
 #   bash .forgejo/tests/run.sh
 # - module-ci.conf: build() through `module-ci.sh build-user` as the build step runs it (stub gradlew,
-#   a git whose fetch is a no-op), with the manager's release-list and feed digest guards;
+#   a git whose fetch is a no-op), with the manager's release-list and feed digest guards and the
+#   check of the zip for bin/<abi>/dex_obfuscate;
 #   release_files() as the release step calls it
 # - module-ci.sh: the build step's process cleanup and its file and upstream checks (stub
 #   setpriv/chown); the release cleanup, versionCode floor, release body and release notes (parts cut
@@ -10,7 +11,8 @@
 #   prop_get on a key with many lines; the changelog section in the release body; the update.json
 #   commit when main moves or a push fails (a local bare repository)
 # - workflows: module-release.yml and check.yml (dispatched commit, no secrets, concurrency)
-# - zygisk/module: daemon/cli debug gating, uninstall.sh under a fake root, sepolicy.rule hard links;
+# - zygisk/module: daemon/cli debug gating, customize.sh's bin/dex_obfuscate for each device and Android
+#   version, uninstall.sh under a fake root, sepolicy.rule hard links;
 #   core.yml key umask
 # - the fork's strings in every locale, the README's "This fork" section, the issue forms, the Gradle
 #   wrapper and dependency verification pins
@@ -34,7 +36,8 @@ chmod +x "$S/bin/git"
 printf 'not-a-real-keystore\n' > "$S/key.expected"
 
 # a workspace as build() sees it: a git tree with the conf, the current GitHubRepository.kt
-# and a gradlew stub that records the keystore while "Gradle" runs
+# and a gradlew stub that records the keystore while "Gradle" runs; its zip has the program
+# dex_obfuscate for every ABI but $STUB_NO_ABI
 mktree() {
     local w="$S/$1"
     mkdir -p "$w/.forgejo" "$w/$(dirname "$KT")" "$w/.ci-out" "$w/.ci-home" "$w/probe"
@@ -47,7 +50,10 @@ echo "$*" > probe/args
 stat -c %a "$ks" > probe/mode
 cmp -s "$ks" "$PROBE_KEY" && echo same > probe/content
 [ "${STUB_GRADLE_FAIL:-0}" = 1 ] && exit 1
-mkdir -p zygisk/release && echo zip > zygisk/release/Vector-v9.9-1234-Release.zip
+mkdir -p zygisk/release && python3 -I -c 'import sys, zipfile
+z = zipfile.ZipFile("zygisk/release/Vector-v9.9-1234-Release.zip", "w")
+for a in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64"):
+    if a != sys.argv[1]: z.writestr(f"bin/{a}/dex_obfuscate", "x")' "${STUB_NO_ABI:-}"
 EOF
     (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
 }
@@ -96,6 +102,14 @@ else bad "quoted newest tag: $(tail -n 1 "$S/badtag/out.log")"; fi
 mktree goodtag
 if run_build goodtag https://forge.example STUB_FETCH_TAG=v9.9-rc.1 && [ -e "$S/goodtag/probe/args" ]; then ok "a plain newest tag builds"
 else bad "plain newest tag: $(tail -n 1 "$S/goodtag/out.log")"; fi
+
+# without the program for an ABI the daemon on such a phone refuses every module: no release
+for a in arm64-v8a armeabi-v7a x86 x86_64; do
+    mktree "no-$a"
+    if run_build "no-$a" https://forge.example STUB_NO_ABI="$a"; then bad "a zip without bin/$a/dex_obfuscate was taken"
+    elif grep -qF "the zip has no bin/$a/dex_obfuscate" "$S/no-$a/out.log" && [ ! -e "$S/no-$a/.ci-out/module.zip" ]; then ok "a zip without bin/$a/dex_obfuscate stops build()"
+    else bad "zip without bin/$a/dex_obfuscate: $(tail -n 1 "$S/no-$a/out.log")"; fi
+done
 
 mktree notfound
 sed -i "s|releases?per_page=|releases?per_page=0+|" "$S/notfound/$KT"
@@ -244,6 +258,51 @@ grep -qxF "          (umask 077; printf '%s' \"\$KEY_STORE\" | base64 --decode >
     && ok "core.yml writes key.jks under umask 077" || bad "core.yml writes key.jks under the default umask"
 grep -q 'include("daemon", "cli")' "$ROOT/zygisk/build.gradle.kts" && ok "build fills @DEBUG@ in daemon and cli" \
     || bad "build does not fill @DEBUG@ in cli"
+
+# customize.sh: every Android version gets bin/dex_obfuscate, of the ABI the daemon runs as. Real: the
+# script; stand-ins: the root manager's functions, unzip and sha256sum -c (Android's has -s).
+CZ="$S/customize"; mkdir -p "$CZ"
+python3 -I - "$CZ/m.zip" <<'PY'
+import hashlib, sys, zipfile
+names = ("module.prop action.sh service.sh uninstall.sh sepolicy.rule framework/vector.dex cli daemon.apk "
+         "daemon manager.apk system.prop").split()
+for a in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64"):
+    names += [f"lib/{a}/libzygisk.so", f"bin/{a}/dex2oat", f"bin/{a}/liboat_hook.so", f"bin/{a}/dex_obfuscate"]
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for n in names:
+        z.writestr(n, n + "\n")
+        z.writestr(n + ".sha256", hashlib.sha256((n + "\n").encode()).hexdigest() + "\n")
+PY
+customize_case() {  # customize_case <ARCH> <IS64BIT> <API> <ABI wanted>
+    local m="$CZ/$1-$2-$3" got
+    mkdir -p "$m/mod" "$m/tmp"
+    (
+        ARCH="$1" IS64BIT="$2" API="$3" ZIPFILE="$CZ/m.zip" MODPATH="$m/mod" TMPDIR="$m/tmp"
+        ui_print() { echo "$*"; }
+        abort() { echo "$*"; exit 1; }
+        grep_prop() { :; }
+        set_perm() { chmod "$4" "$1"; }
+        set_perm_recursive() { find "$1" -type d -exec chmod "$4" {} +; find "$1" -type f -exec chmod "$5" {} +; }
+        sha256sum() { local w f; read -r w f; echo "$w  $f" | command sha256sum -c --status -; }
+        unzip() {  # unzip <-o|-oj> <zip> <file> -d <dir>
+            python3 -I -c 'import os, sys, zipfile
+opts, z, name, _, d = sys.argv[1:]
+p = os.path.join(d, os.path.basename(name) if "j" in opts else name)
+os.makedirs(os.path.dirname(p), exist_ok=True)
+open(p, "wb").write(zipfile.ZipFile(z).read(name))' "$@"
+        }
+        set +eu
+        . "$ROOT/zygisk/module/customize.sh"
+    ) > "$m/out.log" 2>&1 || { bad "customize.sh, $1 64-bit=$2 API $3: $(tail -n 1 "$m/out.log")"; return; }
+    got="$(stat -c %a "$m/mod/bin/dex_obfuscate" 2>&1) $(cat "$m/mod/bin/dex_obfuscate" 2>&1)"
+    expect "$got" "755 bin/$4/dex_obfuscate" "customize.sh: dex_obfuscate on $1, 64-bit=$2, API $3"
+}
+for api in 27 28 29 36; do
+    customize_case arm64 true "$api" arm64-v8a
+    customize_case arm false "$api" armeabi-v7a
+    customize_case x64 true "$api" x86_64
+    customize_case x86 false "$api" x86
+done
 
 # uninstall.sh: removes the recorded /data/misc/<uuid> only when the record is exactly that shape;
 # /data/adb/lspd goes in every case. Run with sh under a fake root.
