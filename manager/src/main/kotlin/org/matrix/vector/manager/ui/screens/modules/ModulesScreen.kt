@@ -103,6 +103,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import org.matrix.vector.ui.store.ReleaseAsset
 import org.matrix.vector.ui.store.RepoVersion
 import org.matrix.vector.ui.store.StoreEntry
+import org.matrix.vector.manager.data.repository.BackupRepository.RestoreOutcome
 import org.matrix.vector.manager.data.repository.ModuleUpdateQueue
 import org.matrix.vector.ui.SheetHeading
 import org.matrix.vector.ui.sheetRowColors
@@ -264,30 +265,37 @@ fun ModulesScreen(
             }
         }
 
+    val showRestore: (RestoreOutcome?) -> Unit =
+        { outcome ->
+            scope.launch {
+                if (outcome == null) snackbars.show(restoreFailed, SnackbarTone.Failure)
+                else if (outcome.scopeRefused.isEmpty())
+                    snackbars.show(
+                        String.format(restored, outcome.restored, outcome.skipped),
+                        SnackbarTone.Success,
+                    )
+                // Restored, but not as the file says: told in the failure tone, naming the
+                // modules whose scope the daemon refused.
+                else
+                    snackbars.show(
+                        String.format(restored, outcome.restored, outcome.skipped) +
+                            " " +
+                            String.format(
+                                restoreScopeRefused,
+                                outcome.scopeRefused.joinToString(", "),
+                            ),
+                        SnackbarTone.Failure,
+                    )
+            }
+        }
+
+    // What the chosen file holds, shown before any of it is written.
+    val pendingRestore by viewModel.pendingRestore.collectAsStateWithLifecycle()
     val restoreLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
-                viewModel.restoreFrom(uri) { outcome ->
-                    scope.launch {
-                        if (outcome == null) snackbars.show(restoreFailed, SnackbarTone.Failure)
-                        else if (outcome.scopeRefused.isEmpty())
-                            snackbars.show(
-                                String.format(restored, outcome.restored, outcome.skipped),
-                                SnackbarTone.Success,
-                            )
-                        // Restored, but not as the file says: told in the failure tone, naming the
-                        // modules whose scope the daemon refused.
-                        else
-                            snackbars.show(
-                                String.format(restored, outcome.restored, outcome.skipped) +
-                                    " " +
-                                    String.format(
-                                        restoreScopeRefused,
-                                        outcome.scopeRefused.joinToString(", "),
-                                    ),
-                                SnackbarTone.Failure,
-                            )
-                    }
+                viewModel.readRestore(uri) {
+                    scope.launch { snackbars.show(restoreFailed, SnackbarTone.Failure) }
                 }
             }
         }
@@ -475,6 +483,53 @@ fun ModulesScreen(
               }
             }
         }
+    }
+
+    pendingRestore?.let { modules ->
+        SharedAlertDialog(
+            onDismissRequest = { viewModel.dropRestore() },
+            icon = { Icon(Icons.Rounded.SettingsBackupRestore, contentDescription = null) },
+            title = { Text(stringResource(R.string.modules_restore)) },
+            // Every entry, by package name: the file can name an app the list does not show.
+            text = {
+                LazyColumn {
+                    modules.forEach { module ->
+                        item {
+                            val off = stringResource(R.string.modules_filter_inactive)
+                            Text(
+                                if (module.enabled) module.packageName
+                                else "${module.packageName}  ·  $off",
+                                modifier = Modifier.padding(top = 8.dp),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        items(module.scope) { target ->
+                            // The user's number only where it is not the owner.
+                            Text(
+                                if (target.userId == 0) target.packageName
+                                else "${target.packageName} (${target.userId})",
+                                modifier = Modifier.padding(start = 16.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dropRestore()
+                        viewModel.restore(modules, showRestore)
+                    }
+                ) {
+                    Text(stringResource(R.string.modules_restore))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dropRestore() }) {
+                    Text(stringResource(UiR.string.logs_cancel))
+                }
+            },
+        )
     }
 
     if (confirmUninstall) {

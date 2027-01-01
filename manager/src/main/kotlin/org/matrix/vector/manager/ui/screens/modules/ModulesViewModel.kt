@@ -21,6 +21,7 @@ import org.matrix.vector.ipc.ScopeEntry
 import org.matrix.vector.manager.data.model.InstalledModule
 import org.matrix.vector.ui.REACH_PREVIEW_LIMIT
 import org.matrix.vector.ui.module.PER_USER_RANGE
+import org.matrix.vector.manager.data.repository.BackupRepository.BackupModule
 import org.matrix.vector.manager.data.repository.ModuleRepository
 import org.matrix.vector.ui.store.StoreEntry
 import org.matrix.vector.manager.data.repository.ModuleUpdateQueue
@@ -281,12 +282,30 @@ class ModulesViewModel(
         }
     }
 
-    fun restoreFrom(
-        uri: android.net.Uri,
+    private val _pendingRestore = MutableStateFlow<List<BackupModule>?>(null)
+
+    /** What the chosen file holds, until the user has answered. Here, so a turned screen keeps it. */
+    internal val pendingRestore: StateFlow<List<BackupModule>?> = _pendingRestore.asStateFlow()
+
+    /** Only reads the file into [pendingRestore]; [onFailed] when it could not be read. */
+    internal fun readRestore(uri: android.net.Uri, onFailed: () -> Unit) {
+        viewModelScope.launch {
+            val modules = ServiceLocator.backup.readFrom(uri).getOrNull()
+            if (modules == null) onFailed() else _pendingRestore.value = modules
+        }
+    }
+
+    internal fun dropRestore() {
+        _pendingRestore.value = null
+    }
+
+    /** Writes what [readRestore] found, once the user has agreed to it. */
+    internal fun restore(
+        modules: List<BackupModule>,
         onResult: (org.matrix.vector.manager.data.repository.BackupRepository.RestoreOutcome?) -> Unit,
     ) {
         viewModelScope.launch {
-            val outcome = ServiceLocator.backup.restoreFrom(uri).getOrNull()
+            val outcome = ServiceLocator.backup.restore(modules).getOrNull()
             // Whatever happened, the list on screen is now stale.
             moduleRepository.refresh()
             loadModules()

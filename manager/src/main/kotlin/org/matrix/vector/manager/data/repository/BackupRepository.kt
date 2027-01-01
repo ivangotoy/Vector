@@ -122,16 +122,29 @@ class BackupRepository(private val context: Context, private val daemon: DaemonC
                 }
         }
 
-    suspend fun restoreFrom(uri: Uri): Result<RestoreOutcome> =
+    /** The entries of the backup at [uri], for the user to see before [restore] writes them. */
+    internal suspend fun readFrom(uri: Uri): Result<List<BackupModule>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val payload =
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        readBackup(input)
-                    } ?: error("could not open the chosen file for reading")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    readBackup(input).modules
+                } ?: error("could not open the chosen file for reading")
+            }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    logE(
+                        "restore: reading or parsing the backup file from ${uri.authority} failed",
+                        e,
+                    )
+                }
+        }
 
+    /** Writes [modules], as [readFrom] gave them, to the daemon. */
+    internal suspend fun restore(modules: List<BackupModule>): Result<RestoreOutcome> =
+        withContext(Dispatchers.IO) {
+            runCatching {
                 applyRestore(
-                    payload.modules,
+                    modules,
                     enable = { packageName, enabled ->
                         // A refusal is counted and stepped over rather than failing the restore —
                         // a backup is routinely carried between devices. It is not the
@@ -167,10 +180,7 @@ class BackupRepository(private val context: Context, private val daemon: DaemonC
             }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
-                    logE(
-                        "restore: reading or parsing the backup file from ${uri.authority} failed",
-                        e,
-                    )
+                    logE("restore: writing ${modules.size} modules failed", e)
                 }
         }
 
@@ -179,8 +189,9 @@ class BackupRepository(private val context: Context, private val daemon: DaemonC
 
         /**
          * Applies [modules] one by one: [enable] first, and [setScope] only for a module that
-         * took its enable and has a scope to restore. A module whose enable is refused is skipped;
-         * one whose scope is refused still counts as restored and is named in
+         * took its enable, is on in the backup and has a scope to restore: the daemon switches a
+         * module on when its scope is written. A module whose enable is refused is skipped; one
+         * whose scope is refused still counts as restored and is named in
          * [RestoreOutcome.scopeRefused], so the UI does not call that restore complete.
          */
         internal suspend fun applyRestore(
@@ -196,7 +207,11 @@ class BackupRepository(private val context: Context, private val daemon: DaemonC
                     skipped++
                     continue
                 }
-                if (module.scope.isNotEmpty() && !setScope(module.packageName, module.scope)) {
+                if (
+                    module.enabled &&
+                        module.scope.isNotEmpty() &&
+                        !setScope(module.packageName, module.scope)
+                ) {
                     scopeRefused += module.packageName
                 }
                 restored++

@@ -51,4 +51,33 @@ class ApplyRestoreTest {
         assertEquals(emptyList<String>(), asked)
         assertEquals(BackupRepository.RestoreOutcome(1, 0, emptyList()), outcome)
     }
+
+    /** The daemon switches a module on when its scope is written, so this one's is not. */
+    @Test
+    fun aModuleThatIsOffIsSwitchedOffWithoutItsScope() {
+        val asked = mutableListOf<String>()
+        val off = BackupRepository.BackupModule("com.example.a", false, listOf(target))
+        val outcome = runBlocking {
+            BackupRepository.applyRestore(
+                listOf(off, module("com.example.b")),
+                enable = { name, enabled ->
+                    asked += "enable $name $enabled"
+                    true
+                },
+                setScope = { name, _ ->
+                    asked += "scope $name"
+                    true
+                },
+            )
+        }
+        assertEquals(
+            listOf(
+                "enable com.example.a false",
+                "enable com.example.b true",
+                "scope com.example.b",
+            ),
+            asked,
+        )
+        assertEquals(BackupRepository.RestoreOutcome(2, 0, emptyList()), outcome)
+    }
 }
