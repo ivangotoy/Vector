@@ -6,7 +6,9 @@
 #   release_files() as the release step calls it
 # - module-ci.sh: the build step's process cleanup and its file and upstream checks (stub
 #   setpriv/chown); the release cleanup, versionCode floor, release body and release notes (parts cut
-#   from the script, stub curl, a fixture repository); the release step's environment and token
+#   from the script, stub curl, a fixture repository); the release step's environment and token;
+#   prop_get on a key with many lines; the changelog section in the release body; the update.json
+#   commit when main moves or a push fails (a local bare repository)
 # - workflows: module-release.yml and check.yml (dispatched commit, no secrets, concurrency)
 # - zygisk/module: daemon/cli debug gating, uninstall.sh under a fake root, sepolicy.rule hard links;
 #   core.yml key umask
@@ -1042,5 +1044,66 @@ nt_none=$(nt_run)
 nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
 expect "$nt_got" "$nt_want" "release body: the changelog section after the last release, as written, after a blank line; not the older one or what follows ---"
 expect "$nt_none" "$nt_none_want" "release body: no changelog section after the last release: the body as it was"
+
+# module-ci.sh, the update.json commit after publish: cut from the script with git_auth() and run with
+# the conf's release_files() in a clone of a local bare repository. The git on PATH is the real one;
+# around a push (or a fetch) it does what PU_CASE names:
+#   moved    somebody's commit, with a feed entry of its own, lands on main before the first push
+#   lost     the push lands, its reply does not (a second later, so published_at differs)
+#   late     the first push fails here and lands after the next fetch
+#   refused  every push fails; nofetch: every fetch fails
+PU="$S/push-update"; mkdir -p "$PU/bin"
+{
+    cat <<'EOF'
+set -euo pipefail
+. "$1"; SERVER_URL=https://example.invalid REPOSITORY=owner/repo RELEASE_TOKEN=made-up-token
+VERSION="v9.9 (3200-0123abcd)-ci7" VC=3200 TAG=v9.9-3200-0123abcd-ci7 BODY="Built by module-release #7"
+SRC_SHA=0123abcd0123abcd0123abcd0123abcd0123abcd ZIP="$1" ZIP_SHA=x ZIP_URL=https://example.invalid/x.zip
+CHANGELOG_URL="" UPDATE_JSON_PATH=.forgejo/update.json SYNC_ROOT_PROP=""
+EOF
+    sed -n '/^log() {/p; /^die() {/p; /^auth() {/p; /^git_auth() {/,/^}/p; /^# update.json (and the fork-owned/,/^got=""$/p' "$ROOT/.forgejo/module-ci.sh"
+} > "$PU/push.sh"
+cat > "$PU/bin/git" <<EOF
+#!/bin/sh
+git() { "$(command -v git)" "\$@"; }
+case "\$PU_CASE:\$1" in
+  nofetch:fetch) exit 128 ;;
+  *:push) echo push >> ../pushes ;;
+esac
+case "\$PU_CASE:\$1" in
+  moved:push) git -C ../other push -q origin HEAD:refs/heads/main ;;
+  lost:push) git "\$@"; sleep 1; exit 1 ;;
+  late:push) if [ -f ../first ]; then git push -q origin "\$(cat ../first):refs/heads/main"; else git rev-parse HEAD > ../first; sleep 1; exit 1; fi ;;
+  refused:push) exit 1 ;;
+esac
+git "\$@"
+EOF
+chmod 755 "$PU/bin/git"
+pu_git() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+# pu_run <case>: prints <exit, 0 or 1> <release commits> <somebody's commits> <versionCode> <feed tags>
+# <pushes>; the four in the middle as main has them afterwards
+pu_run() {
+    local w="$PU/$1" r=0; mkdir -p "$w"
+    git init -q --bare -b main "$w/main.git"; git clone -q "$w/main.git" "$w/other" 2>/dev/null
+    (cd "$w/other" && git checkout -q -B main && mkdir .forgejo && echo '{"versionCode": 3100}' > .forgejo/update.json \
+        && echo '[{"tag_name": "v9.8"}, {"tag_name": "v9.7"}]' > .forgejo/releases.json \
+        && git add -A && pu_git commit -qm base && git push -q origin main && git clone -q "$w/main.git" "$w/repo" \
+        && echo '[{"tag_name": "by-hand"}, {"tag_name": "v9.8"}, {"tag_name": "v9.7"}]' > .forgejo/releases.json \
+        && pu_git commit -qam "somebody's commit")
+    : > "$w/pushes"
+    (cd "$w/repo" && env PATH="$PU/bin:$PATH" PU_CASE="$1" GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
+        GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid bash "$PU/push.sh" "$ROOT/.forgejo/module-ci.conf") > "$w/out" 2>&1 || r=1
+    git -C "$w/main.git" log --format=%s main > "$w/log"
+    echo "$r $(grep -cxF 'update.json: v9.9 (3200-0123abcd)-ci7 (versionCode 3200)' "$w/log") $(grep -cx "somebody's commit" "$w/log")" \
+        "$(git -C "$w/main.git" show main:.forgejo/update.json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["versionCode"])')" \
+        "$(git -C "$w/main.git" show main:.forgejo/releases.json | python3 -I -c 'import json,sys; print(",".join(r["tag_name"] for r in json.load(sys.stdin)))')" \
+        "$(wc -l < "$w/pushes")"
+}
+expect "$(pu_run moved)" "0 1 1 3200 v9.9-3200-0123abcd-ci7,by-hand,v9.8,v9.7 2" \
+    "update.json commit: main moved before the push: made anew on the new tip, somebody's commit and feed entry kept, the release in the feed once"
+expect "$(pu_run lost)" "0 1 0 3200 v9.9-3200-0123abcd-ci7,v9.8,v9.7 1" "update.json commit: a push that landed but reported an error: success, one release commit"
+expect "$(pu_run late)" "0 1 0 3200 v9.9-3200-0123abcd-ci7,v9.8,v9.7 2" "update.json commit: a push that landed after the next fetch: success, one release commit"
+expect "$(pu_run refused)" "1 0 0 3100 v9.8,v9.7 5" "update.json commit: every push refused: an error after 5 tries"
+expect "$(pu_run nofetch)" "1 0 0 3100 v9.8,v9.7 0" "update.json commit: every fetch failed: an error, nothing pushed"
 
 if [ "$fails" = 0 ]; then echo "all checks passed"; else echo "$fails check(s) failed"; exit 1; fi

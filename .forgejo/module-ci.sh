@@ -5,7 +5,8 @@
 #                                   (the build runs as an unprivileged user)
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
 #                                   draft -> upload -> download back and verify ->
-#                                   publish -> commit update.json
+#                                   publish -> commit update.json (made anew on the new tip, 5
+#                                   tries at most, when main moved before the push)
 #                                   The release body names the run, the commit, the versionCode,
 #                                   the zip's sha256 and the commits of main since the newest
 #                                   release ("Changes since <tag>", first parent, feed commits left out)
@@ -456,28 +457,40 @@ for i in 1 2 3 4 5; do curl -fsSL --connect-timeout 30 --max-time 600 -o "$REL/a
 [ "$(sha "$REL/anon.zip")" = "$ZIP_SHA" ] || die "anonymous download of $ZIP_URL differs"
 log "published $TAG"
 
-# update.json (and the fork-owned module.prop) in main
-git_auth fetch -q origin main
-git checkout -q -B main FETCH_HEAD
-mkdir -p "$(dirname "$UPDATE_JSON_PATH")"
-python3 -I - "$UPDATE_JSON_PATH" "$VERSION" "$VC" "$ZIP_URL" "$CHANGELOG_URL" <<'PY'
+# update.json (and the fork-owned module.prop) in main. A commit that lands between the fetch and
+# the push makes the forge refuse the push: each try makes the commit anew on main as fetched then.
+# A push that failed here may still have landed (its reply lost), even after the next fetch: any
+# commit of an earlier try that main contains ends the tries.
+made="" pushed=0
+for attempt in 1 2 3 4 5; do
+    git_auth fetch -q origin main || { log "fetch of main failed (attempt $attempt)"; continue; }
+    for c in $made; do
+        if git merge-base --is-ancestor "$c" FETCH_HEAD; then pushed=1; break 2; fi
+    done
+    git checkout -q -B main FETCH_HEAD
+    mkdir -p "$(dirname "$UPDATE_JSON_PATH")"
+    python3 -I - "$UPDATE_JSON_PATH" "$VERSION" "$VC" "$ZIP_URL" "$CHANGELOG_URL" <<'PY'
 import json, sys
 path, version, vc, zip_url, changelog = sys.argv[1:]
 with open(path, "w") as f:
     f.write(json.dumps({"version": version, "versionCode": int(vc), "zipUrl": zip_url, "changelog": changelog}, indent=2) + "\n")
 PY
-git add -- "$UPDATE_JSON_PATH"
-if declare -F release_files >/dev/null; then
-    RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
-    release_files
-    for f in $RELEASE_FILES; do git add -- "$f"; done
-fi
-if [ -n "$SYNC_ROOT_PROP" ]; then
-    sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
-    git add -- "$SYNC_ROOT_PROP"
-fi
-git commit -q -m "update.json: $VERSION (versionCode $VC)"
-git_auth push -q origin HEAD:refs/heads/main || die "push of update.json failed"
+    git add -- "$UPDATE_JSON_PATH"
+    if declare -F release_files >/dev/null; then
+        RELEASE_FILES="" ZIP_SIZE="$(stat -c %s "$ZIP")"
+        release_files
+        for f in $RELEASE_FILES; do git add -- "$f"; done
+    fi
+    if [ -n "$SYNC_ROOT_PROP" ]; then
+        sed -i -E "s|^version=.*|version=$(sedq "$VERSION")|; s|^versionCode=.*|versionCode=$VC|; s|^updateJson=.*|updateJson=$(sedq "$UPDATE_URL")|" "$SYNC_ROOT_PROP"
+        git add -- "$SYNC_ROOT_PROP"
+    fi
+    git commit -q -m "update.json: $VERSION (versionCode $VC)"
+    made="$made $(git rev-parse HEAD)"
+    if git_auth push -q origin HEAD:refs/heads/main; then pushed=1; break; fi
+    log "push of update.json failed (attempt $attempt)"
+done
+[ "$pushed" = 1 ] || die "push of update.json failed"
 got=""
 for i in 1 2 3 4 5; do
     got="$(curl -fsS --connect-timeout 30 --max-time 600 "$UPDATE_URL" | jget versionCode || true)"
