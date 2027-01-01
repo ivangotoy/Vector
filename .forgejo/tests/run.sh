@@ -654,6 +654,51 @@ build_link_case out-link 'cp "$OUT/module.zip" "$T.dir/"; mv "$OUT" "$T.moved"; 
 build_link_case desc-hardlink 'ln "$T" "$OUT/desc"'
 build_link_case upstream-desc-hardlink 'ln "$T" "$OUT/upstream-desc"'
 build_link_case module-zip-hardlink 'rm "$OUT/module.zip"; ln "$T" "$OUT/module.zip"'
+# upstream-desc is the source note of prebuilt(): one that build() leaves is not read
+desc_case() {  # desc_case <build|prebuilt> <desc wanted> <name>
+    local w="$BW/desc-$1"
+    mkdir -p "$w/.forgejo"
+    cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+    printf '%s() { echo zip > "$OUT/module.zip"; echo "made-up note" > "$OUT/upstream-desc"; }\n' "$1" > "$w/.forgejo/module-ci.conf"
+    (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
+    build_step "$w"; [ "$rc" = 99 ] && return
+    expect "$rc:$(cat "$w/.ci-out/desc" 2>/dev/null)" "0:$2" "build step: $3"
+}
+desc_case prebuilt "made-up note" "the source note of prebuilt() is used"
+desc_case build "" "an upstream-desc that build() left is not read"
+
+# --- version of the zip (module-ci.sh release): the build user wrote module.prop, so its versionCode
+# and version must be those of the released commit. The statements from the unzip of module.prop to
+# VC= are cut from the script; a local repository of two commits.
+NW="$S/release-ver"; mkdir -p "$NW/repo" "$NW/rel"
+{
+    echo 'set -euo pipefail; RUN_NUMBER=7 VERSION_CODE_OFFSET=0 REPOSITORY=owner/re.po; eval "${CONF:-}"'
+    sed -n '/^log() {/p; /^die() {/p; /^prop_get() {/p' "$ROOT/.forgejo/module-ci.sh"
+    sed -n '/^unzip -p "\$REL\/module.zip" module.prop/,/^VC=/p' "$ROOT/.forgejo/module-ci.sh"
+    echo 'echo "$VC|$VERSION"'
+} > "$NW/ver.sh"
+# unzip is not in the list of what these tests need
+mkdir -p "$NW/bin"; printf '#!/bin/sh\nexec python3 -I -c "import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))" "$2" "$3"\n' > "$NW/bin/unzip"; chmod 755 "$NW/bin/unzip"
+(cd "$NW/repo" && git init -q && for m in a b; do git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$m"; done)
+NW_SHA="$(git -C "$NW/repo" rev-parse HEAD)"
+# ver_case <name> <versionCode> <version> <want: VC|VERSION or "refused"> [conf]
+ver_case() {
+    local got
+    python3 -I -c 'import sys, zipfile
+zipfile.ZipFile(sys.argv[1], "w").writestr("module.prop", "id=x\nversion=%s\nversionCode=%s\n" % (sys.argv[2], sys.argv[3]))' "$NW/rel/module.zip" "$3" "$2"
+    got="$(cd "$NW/repo" && env PATH="$NW/bin:$PATH" REL="$NW/rel" SRC_SHA="$NW_SHA" CONF="${5:-}" bash "$NW/ver.sh" 2> "$NW/err")" || got=fails
+    [ "$got" != fails ] || ! grep -q '^ERROR: built version' "$NW/err" || got=refused
+    expect "$got" "$4" "release version of the zip: $1"
+}
+ver_case "the commit's own is taken" 2 "v2.2 (2-${NW_SHA:0:8}-owner-re.po)" "2|v2.2 (2-${NW_SHA:0:8}-owner-re.po)-ci7"
+ver_case "a longer short hash and another tag name are taken" 2 "v3.0-rc.1_b (2-${NW_SHA:0:12}-owner-re.po)" "2|v3.0-rc.1_b (2-${NW_SHA:0:12}-owner-re.po)-ci7"
+ver_case "a versionCode that is not the number of commits is refused" 2147483647 "v2.2 (2-${NW_SHA:0:8}-owner-re.po)" refused
+ver_case "another number in the version is refused" 2 "v2.2 (3-${NW_SHA:0:8}-owner-re.po)" refused
+ver_case "another commit in the version is refused" 2 "v2.2 (2-00000000-owner-re.po)" refused
+ver_case "another repository in the version is refused" 2 "v2.2 (2-${NW_SHA:0:8}-owner-re-po)" refused
+ver_case "other text in the version is refused" 2 "v2.2 [x](https://evil.invalid) (2-${NW_SHA:0:8}-owner-re.po)" refused
+ver_case "a prebuilt zip keeps its own" 9 "v7" "9|v7-ci7" 'prebuilt() { :; }'
+
 # the release step reads desc and module.zip from OUT through regular():
 # cut from module-ci.sh with what it calls
 RG="$S/release-regular"; mkdir -p "$RG"

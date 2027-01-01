@@ -191,7 +191,7 @@ if [ "$MODE" = build ]; then
         [ ! -L "$OUT/$f" ] && { [ ! -e "$OUT/$f" ] || single_file "$OUT/$f"; } || die "$OUT/$f is not a regular file (or has another link)"
     done
     [ -f "$OUT/module.zip" ] || die "build left no $OUT/module.zip"
-    [ -f "$OUT/upstream-desc" ] && DESC="$(head -n1 "$OUT/upstream-desc")"
+    declare -F prebuilt >/dev/null && [ -f "$OUT/upstream-desc" ] && DESC="$(head -n1 "$OUT/upstream-desc")"
     printf '%s\n' "$DESC" > "$OUT/desc"
     log "build done"
     exit 0
@@ -254,6 +254,15 @@ unzip -p "$REL/module.zip" module.prop > "$REL/built.prop" || die "zip has no mo
 BUILT_VERSION="$(prop_get version "$REL/built.prop")"
 BUILT_VC="$(prop_get versionCode "$REL/built.prop")"
 case "$BUILT_VC" in ''|*[!0-9]*) die "built versionCode '$BUILT_VC' is not a number" ;; esac
+# The build user wrote them: a versionCode at the top of the range would end updates on every phone,
+# and the version text goes into the release and the feeds. Both must be the released commit's
+# (module.prop: <tag> (<commits>-<short sha>-<owner>-<repo>))
+if ! declare -F prebuilt >/dev/null; then
+    n="$(git rev-list --count "$SRC_SHA")"
+    [ "$BUILT_VC" = "$n" ] || die "built versionCode $BUILT_VC is not the number of commits, $n"
+    [[ "$BUILT_VERSION" =~ ^v[0-9][0-9A-Za-z._-]*\ \("$n"-([0-9a-f]{7,40})-"${REPOSITORY/\//-}"\)$ ]] && [[ "$SRC_SHA" = "${BASH_REMATCH[1]}"* ]] \
+        || die "built version '$BUILT_VERSION' is not that of commit $SRC_SHA"
+fi
 VERSION="$(printf '%s' "$BUILT_VERSION" | sed -E 's/-(fork|ci)[0-9]+$//')-ci$RUN_NUMBER"
 VC=$((BUILT_VC + VERSION_CODE_OFFSET))
 [ "$VC" -ge "$VERSION_CODE_FLOOR" ] || die "versionCode $VC is below the floor $VERSION_CODE_FLOOR"
