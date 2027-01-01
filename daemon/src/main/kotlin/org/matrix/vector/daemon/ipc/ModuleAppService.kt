@@ -38,6 +38,20 @@ import org.matrix.vector.daemon.system.activityManager
 private const val TAG = "VectorModuleAppService"
 
 /**
+ * Binder hands a RuntimeException back to the caller, but an Error ends the daemon. Reading what an
+ * app or a module sent or stored can throw one: an array or list length it made up, nesting without
+ * end, or more than the heap holds.
+ */
+internal inline fun errorsToCaller(code: Int, who: String, transact: () -> Boolean): Boolean =
+    try {
+      transact()
+    } catch (e: Error) {
+      Log.e(TAG, "Transaction $code of $who failed", e)
+      // One of the few types Parcel.writeException can carry to the caller.
+      throw IllegalStateException("The request could not be processed: ${e.javaClass.name}")
+    }
+
+/**
  * A module's service as its own **app** sees it — libxposed's `IXposedService`.
  *
  * One of two services a module gets, and the name says which. [InjectedModuleService] is the other:
@@ -437,18 +451,8 @@ class ModuleAppService(private val loadedModule: LoadedModule) : IXposedService.
         .onFailure { Log.w(TAG, "Failed to release the provider reference for $authority", it) }
   }
 
-  /**
-   * Binder hands a RuntimeException back to the caller, but an Error ends the daemon. Reading what
-   * the module sent can throw one: an array or list length it made up, or nesting without end.
-   */
   override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
-      try {
-        super.onTransact(code, data, reply, flags)
-      } catch (e: Error) {
-        Log.e(TAG, "Transaction $code of ${loadedModule.packageName} failed", e)
-        // One of the few types Parcel.writeException can carry to the caller.
-        throw IllegalStateException("The request could not be processed: ${e.javaClass.name}")
-      }
+      errorsToCaller(code, loadedModule.packageName) { super.onTransact(code, data, reply, flags) }
 
   private fun ensureModule(): Int {
     val appId = Binder.getCallingUid() % PER_USER_RANGE
@@ -647,6 +651,11 @@ class ModuleAppService(private val loadedModule: LoadedModule) : IXposedService.
               outcome = result
               answered.countDown()
             }
+
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+                errorsToCaller(code, target.processName) {
+                  super.onTransact(code, data, reply, flags)
+                }
           }
       val copies = mutableListOf<SharedMemory>()
       try {

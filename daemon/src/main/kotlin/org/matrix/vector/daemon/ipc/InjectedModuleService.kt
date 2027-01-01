@@ -3,6 +3,7 @@ package org.matrix.vector.daemon.ipc
 import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.util.Log
@@ -43,6 +44,9 @@ class InjectedModuleService(private val packageName: String) : IModuleService.St
   private val subscribersLock = Any()
 
   private val callbacks = ConcurrentHashMap<String, MutableSet<Subscriber>>()
+
+  override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+      errorsToCaller(code, packageName) { super.onTransact(code, data, reply, flags) }
 
   override fun getFrameworkProperties(): Long {
     var prop = IXposedService.PROP_CAP_SYSTEM or IXposedService.PROP_CAP_REMOTE

@@ -260,7 +260,9 @@ object FrameworkService : IFrameworkService.Stub() {
     // writing a SharedMemory duplicates its descriptor: the reply no longer needs the copies, sent
     // or not.
     try {
-      return super.onTransact(code, data, reply, flags)
+      return errorsToCaller(code, "uid ${getCallingUid()}") {
+        super.onTransact(code, data, reply, flags)
+      }
     } finally {
       replyCopies.get()?.run {
         forEach { it.close() }
