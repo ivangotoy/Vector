@@ -67,7 +67,8 @@ them from, in both of the manager's homes.
 
 ## Strings
 
-`res/values/strings.xml`, `strings_logs.xml` and `strings_store.xml`, translated into 18 locales.
+`res/values/strings.xml`, `strings_logs.xml`, `strings_store.xml` and this fork's `strings_fork.xml`,
+translated into 18 locales.
 `crowdin.yml` points at this module and at the daemon's, and `manager/build.gradle.kts` merges
 `../daemon/src/main/res`, so a name collision between the two is a build error.
 
@@ -86,9 +87,9 @@ asserting the old meaning until someone notices, which can be a long time.
 ./gradlew ktfmtFormat              # formatting is ktfmt; CI does not check it
 ```
 
-The version code is `git rev-list --count refs/remotes/origin/master`, so a branch build and a
-master build can share one; `module.prop` and the status page carry a build stamp, which is often
-the only way to tell two builds apart on a device. It names where the build came from as well as
+The version code is `git rev-list --count refs/remotes/origin/master`, or of `HEAD` where that ref
+does not exist, so a branch build and a master build can share one; `module.prop` and the status
+page carry a build stamp, which is often the only way to tell two builds apart on a device. It names where the build came from as well as
 what it was built from. The commit leads and what follows says where: `93d66473-JingMatrix-Vector`
 for a CI build, the bare `93d66473` for a local one, and `93d66473+thinkpad` — the machine that made
 it — when the tree was not clean.
@@ -101,6 +102,7 @@ framework. It does mean `monkey -c LAUNCHER` picks one of the two at random:
 adb shell am start -n org.matrix.vector.manager/.ui.MainActivity
 ```
 
-There is no test source set anywhere in this repository, and CI runs `zipAll` and nothing else. A
-green tick means it compiles and packages. Everything else is verified by running it against a real
-daemon on a device.
+The unit tests under `src/test` run on the host, without a device: `./gradlew testDebugUnitTest`. A
+release of this fork runs them together with `zipAll`; the check on every push runs
+`.forgejo/tests/run.sh` and compiles nothing. Everything else is verified by running it against a
+real daemon on a device.

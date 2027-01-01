@@ -117,7 +117,7 @@ fun WebScreen(url: String, onNavigateBack: () -> Unit) {
                 // Neither file: nor content: has any business in a page from the web, and the
                 // defaults are not ours to rely on: file access defaults on for a target below 30,
                 // and parasitically the target is the host's, while content access defaults on
-                // everywhere.
+                // for a target up to CINNAMON_BUN.
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
 

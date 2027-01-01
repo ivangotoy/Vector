@@ -52,7 +52,7 @@ Vector supports devices running **Android 8.1 through Android 17 Beta**.
 > We encourage users to test CI builds to help us identify bugs and accelerate development.
 
 > [!CAUTION]
-> Each push to `master` (other than a release commit) is published as a `canary-<versionCode>` prerelease with its Release and Debug zips; the five most recent are kept. They download without a GitHub account, and the manager offers them on its canary channel.
+> Each push to `master` (other than a release commit) is published as a `canary-<versionCode>` prerelease with its Release and Debug zips; the five most recent are kept. They download without a GitHub account, and upstream's manager offers them on its canary channel.
 >
 > Please note that builds from Pull Requests (PRs) are often unstable and potentially unsafe (depending on the authors); we recommend staying on the `master` branch for verified builds, unless you are asked to help our debugging sessions.
 
