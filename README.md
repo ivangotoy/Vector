@@ -67,7 +67,7 @@ If you encounter issues or wish to help improve the project, please refer to the
 *   **Localization:** Help translate the project via [Crowdin](https://crowdin.com/project/lsposed_jingmatrix).
 
 > [!IMPORTANT]
-> Bug reports are only accepted if they are based on the **latest debug build**.
+> Upstream accepts bug reports only if they are based on its **latest debug build**. For a build of this fork, see [This fork](#this-fork).
 >
 > *Notice for Chinese speakers:*
 >
