@@ -1,6 +1,6 @@
 # Offline checks of every push to main: the release pipeline's own tests (.forgejo/tests/run.sh,
-# also run by module-release before it builds) and the static checks of its scripts, feeds and
-# translations. No secrets and no network beyond the clone of this repository. The release's own
+# also run by module-release before it builds; the translations too) and the static checks of its
+# scripts and feeds. No secrets and no network beyond the clone of this repository. The release's own
 # commit, which changes only the feed files, does not start it.
 name: check
 
@@ -32,14 +32,12 @@ jobs:
           set -eu
           git clone -q --branch main "$SERVER_URL/$REPOSITORY.git" src
           git -C src checkout -q --detach "$GITHUB_SHA"
-      - name: Offline tests (.forgejo/tests/run.sh)
-        run: bash src/.forgejo/tests/run.sh
-      - name: Static checks (scripts, feeds, translations)
+      - name: Offline tests (.forgejo/tests/run.sh, unprivileged user)
+        run: bash src/.forgejo/module-ci.sh tests src
+      - name: Static checks (scripts, feeds)
         run: |
           set -eu
           cd src
           bash -n .forgejo/module-ci.sh
           bash -n .forgejo/module-ci.conf
           python3 -I -c 'import json, sys; [json.load(open(p)) for p in sys.argv[1:]]' .forgejo/update.json .forgejo/releases.json
-          python3 -I manager/tools/check_translations.py manager/src/main/res
-          python3 -I manager/tools/check_translations.py daemon/src/main/res

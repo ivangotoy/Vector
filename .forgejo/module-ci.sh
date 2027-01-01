@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # KernelSU module release pipeline of this repo (module repos keep their own copies).
 #
+#   module-ci.sh tests <workdir>    .forgejo/tests/run.sh as the unprivileged build user
 #   module-ci.sh build <workdir>    no forge token: check that upstream is merged, build the zip
 #                                   (the build runs as an unprivileged user)
 #   module-ci.sh release <workdir>  forge token: version + updateJson into the zip,
@@ -51,7 +52,7 @@ if [ "${1:-}" = release ] && [ -z "${MCI_ENV_CLEAN:-}" ]; then
     [ "${#MCI_UNSET[@]}" -eq 0 ] || exec env "${MCI_UNSET[@]}" MCI_ENV_CLEAN=1 "$BASH" "$0" "$@"
 fi
 MODE="${1:?mode}"; WORK="$(cd "${2:?workdir}" && pwd)"
-: "${SERVER_URL:?}" "${REPOSITORY:?}" "${BASE_SHA:?}"
+[ "$MODE" = tests ] || : "${SERVER_URL:?}" "${REPOSITORY:?}" "${BASE_SHA:?}"
 BUILD_UID=1000
 OUT="$WORK/.ci-out"
 export GIT_AUTHOR_NAME="Ivan Angelov" GIT_AUTHOR_EMAIL="ivangotoy@gmail.com"
@@ -77,6 +78,77 @@ load_conf() {
     UPDATE_JSON_PATH=".forgejo/update.json" SYNC_ROOT_PROP="" CHANGELOG_PATH=""
     . "$1"
 }
+
+CMD_FILES=() CMD_STATE=""
+cmd_state() { stat -c '%n %d:%i %f %u:%g' -- "${CMD_FILES[@]}" && sha256sum -- "${CMD_FILES[@]}"; }
+# The runner makes its command files with mode 0666 and gives the next step, which has the release
+# token, the variables and PATH entries they hold: they are closed to the build user, and after his
+# end must be what they were. FORGEJO_* names the same files (forgejo-runner 13.3.0,
+# act/runner/step.go)
+close_cmd_files() {
+    local v f d
+    for v in GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY; do
+        f="${!v:-}"
+        if [ -z "$f" ]; then
+            case "$v:${GITHUB_ACTIONS:-}:${FORGEJO_ACTIONS:-}:" in
+                GITHUB_ENV:*true:*|GITHUB_PATH:*true:*) die "the runner names no $v: its command files cannot be closed to the build user" ;;
+            esac
+            continue
+        fi
+        [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || die "$v: $f is not a regular file of this user"
+        d="$(dirname -- "$f")"
+        [ -O "$d" ] && [ $((0$(stat -L -c %a -- "$d") & 022)) = 0 ] || die "$v: others can write in the folder of $f"
+        chmod 0600 -- "$f"
+        CMD_FILES+=("$f")
+    done
+    [ "${#CMD_FILES[@]}" = 0 ] || CMD_STATE="$(cmd_state)"
+}
+cmd_files_unchanged() {
+    [ -z "$CMD_STATE" ] || [ "$(cmd_state 2>&1)" = "$CMD_STATE" ] || die "the runner's command files were changed by the build user"
+}
+build_user_left() {
+    local s k v r st ids ru eu su proc="${MODULE_CI_PROC:-/proc}"
+    for s in "$proc"/[0-9]*/task/[0-9]*/status; do
+        st="" ids=""
+        { while read -r k v r; do
+            case "$k" in State:) st="$v" ;; Uid:) ids="$v $r" ;; esac
+        done < "$s"; } 2>/dev/null || continue
+        case "$st" in Z|X|"") continue ;; esac
+        read -r ru eu su r <<< "$ids"
+        if [ "$ru" = "$BUILD_UID" ] || [ "$eu" = "$BUILD_UID" ] || [ "$su" = "$BUILD_UID" ]; then return 0; fi
+    done
+    return 1
+}
+# Nothing the build user started outlives the build, whether it failed or not. `--` ends the
+# options, so -1 is read as the pid by every kill(1): procps reads a bare `-1` through its
+# digit-option special case and util-linux as a pid, which both happen to give pid -1.
+# SIGKILL is delivered, not waited for: the build user's processes are looked for until none
+# is left, so nothing still writes OUT while root reads it. Every thread is looked at, not only
+# the thread group leader: a leader that exited is a zombie while another thread still runs.
+# The kill runs as the build user, whose code can read its environment: that holds PATH only, not
+# the forge's automatic token.
+# MODULE_CI_PROC and MODULE_CI_KILL_WAIT (seconds) are for the offline tests.
+end_build_user() {
+    local wait_s="${MODULE_CI_KILL_WAIT:-30}" n=0
+    while :; do
+        env -i PATH="$PATH" setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
+        build_user_left || break
+        [ "$n" -lt "$wait_s" ] || die "processes of uid $BUILD_UID still run ${wait_s}s after the build (MODULE_CI_KILL_WAIT)"
+        n=$((n + 1)); sleep 1
+    done
+}
+
+if [ "$MODE" = tests ]; then
+    # The tests run files of the module and the manager that a merge of upstream changes. Like the
+    # build they run as the build user, and get none of the step's variables
+    close_cmd_files
+    env -i PATH="$PATH" HOME=/nonexistent LANG=C.UTF-8 setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups \
+        bash "$WORK/.forgejo/tests/run.sh" || tests_rc=$?
+    end_build_user
+    cmd_files_unchanged
+    [ "${tests_rc:-0}" = 0 ] || die "the tests failed"
+    exit 0
+fi
 
 if [ "$MODE" = build-user ]; then
     # unprivileged part of the build step
@@ -105,27 +177,7 @@ if [ "$MODE" = build ]; then
     fi
     mkdir -p "$WORK/.ci-home"
     chown -R "$BUILD_UID:$BUILD_UID" "$WORK" "$OUT"
-    # The runner makes its command files with mode 0666 and gives the next step, which has the release
-    # token, the variables and PATH entries they hold: they are closed to the build user, and after his
-    # end must be what they were. FORGEJO_* names the same files (forgejo-runner 13.3.0,
-    # act/runner/step.go)
-    CMD_FILES=() CMD_STATE=""
-    cmd_state() { stat -c '%n %d:%i %f %u:%g' -- "${CMD_FILES[@]}" && sha256sum -- "${CMD_FILES[@]}"; }
-    for v in GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY; do
-        f="${!v:-}"
-        if [ -z "$f" ]; then
-            case "$v:${GITHUB_ACTIONS:-}:${FORGEJO_ACTIONS:-}:" in
-                GITHUB_ENV:*true:*|GITHUB_PATH:*true:*) die "the runner names no $v: its command files cannot be closed to the build user" ;;
-            esac
-            continue
-        fi
-        [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || die "$v: $f is not a regular file of this user"
-        d="$(dirname -- "$f")"
-        [ -O "$d" ] && [ $((0$(stat -L -c %a -- "$d") & 022)) = 0 ] || die "$v: others can write in the folder of $f"
-        chmod 0600 -- "$f"
-        CMD_FILES+=("$f")
-    done
-    [ "${#CMD_FILES[@]}" = 0 ] || CMD_STATE="$(cmd_state)"
+    close_cmd_files
     log "building $BASE_SHA as uid $BUILD_UID"
     # Gradle's home is this workspace's own: a shared one is writable by every module repo's build
     # user, and an init script or cached jar one repo's build code leaves there runs in the next
@@ -152,37 +204,9 @@ if [ "$MODE" = build ]; then
         exec env ${drop[@]+"${drop[@]}"} setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups \
             bash "$WORK/.forgejo/module-ci.sh" build-user "$WORK"
     ) || build_rc=$?
-    # Nothing the build user started outlives the build, whether it failed or not. `--` ends the
-    # options, so -1 is read as the pid by every kill(1): procps reads a bare `-1` through its
-    # digit-option special case and util-linux as a pid, which both happen to give pid -1.
-    # SIGKILL is delivered, not waited for: the build user's processes are looked for until none
-    # is left, so nothing still writes OUT while root reads it. Every thread is looked at, not only
-    # the thread group leader: a leader that exited is a zombie while another thread still runs.
-    # The kill runs as the build user, whose code can read its environment: that holds PATH only, not
-    # the forge's automatic token.
-    # MODULE_CI_PROC and MODULE_CI_KILL_WAIT (seconds) are for the offline tests.
-    proc="${MODULE_CI_PROC:-/proc}" wait_s="${MODULE_CI_KILL_WAIT:-30}" n=0
-    build_user_left() {
-        local s k v r st ids ru eu su
-        for s in "$proc"/[0-9]*/task/[0-9]*/status; do
-            st="" ids=""
-            { while read -r k v r; do
-                case "$k" in State:) st="$v" ;; Uid:) ids="$v $r" ;; esac
-            done < "$s"; } 2>/dev/null || continue
-            case "$st" in Z|X|"") continue ;; esac
-            read -r ru eu su r <<< "$ids"
-            if [ "$ru" = "$BUILD_UID" ] || [ "$eu" = "$BUILD_UID" ] || [ "$su" = "$BUILD_UID" ]; then return 0; fi
-        done
-        return 1
-    }
-    while :; do
-        env -i PATH="$PATH" setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
-        build_user_left || break
-        [ "$n" -lt "$wait_s" ] || die "processes of uid $BUILD_UID still run ${wait_s}s after the build (MODULE_CI_KILL_WAIT)"
-        n=$((n + 1)); sleep 1
-    done
+    end_build_user
     [ "${build_rc:-0}" = 0 ] || die "build failed"
-    [ -z "$CMD_STATE" ] || [ "$(cmd_state 2>&1)" = "$CMD_STATE" ] || die "the runner's command files were changed during the build"
+    cmd_files_unchanged
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,
     # for each name, nothing or a regular file are used.

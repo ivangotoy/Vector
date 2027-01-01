@@ -538,6 +538,7 @@ while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 # the build user's environment holds none of this test's variables: the one command allowed is
 # checked from its own argv
 [ "$#" = 4 ] && [ "$1" = bash ] && [ "$2" = "$4/.forgejo/module-ci.sh" ] && [ "$3" = build-user ] && exec "$@"
+[ "$#" = 2 ] && [ "$1" = bash ] && case "$2" in */made-up-tests/.forgejo/tests/run.sh) exec "$@" ;; esac
 echo "setpriv stub: refused $*" >&2; exit 1
 EOF
 printf '#!/bin/sh\necho "kill-stub $*" >> "${0%%/*}/log"\nexit 1\n' > "$BW/bin/kill"
@@ -628,6 +629,27 @@ cmd_case swap "another file in the place of env stops the step" 'cp "$ACT/env" "
 cmd_case folder "a folder others can write in stops the step" : "others can write in the folder" 'chmod 777 "$act"'
 cmd_case link "a link stops the step" : "is not a regular file of this user" 'mv "$act/env" "$act/real"; ln -s real "$act/env"'
 cmd_case none "a runner that names no files stops the step" : "the runner names no GITHUB_ENV" 'names=()'
+
+# These tests run files that a merge of upstream changes (uninstall.sh, check_translations.py), in
+# the job that holds the forge's automatic token and, in module-release, later the release token:
+# `module-ci.sh tests` runs them as the build user, with none of the step's variables.
+# tests_case <id> <name> <last statement of the made-up run.sh> <rc wanted> <text of the error>
+tests_case() {
+    local w="$BW/$1/made-up-tests" act="$BW/$1/act" f got
+    mkdir -p "$w/.forgejo/tests" "$act"; chmod 755 "$act"
+    for f in env path output state summary; do : > "$act/$f"; chmod 666 "$act/$f"; done
+    cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+    printf 'ACT=%q\n{ compgen -e; stat -c "mode %%a" "$ACT"/*; } > "$ACT/../seen"\n%s\n' "$act" "$3" > "$w/.forgejo/tests/run.sh"
+    : > "$w/setpriv.log"; ln -sfn "$w/setpriv.log" "$BW/bin/log"; rc=0
+    (cd "$BW/$1" && env PATH="$BW/bin:$PATH" MODULE_CI_PROC="$BW/proc-empty" MODULE_CI_KILL_WAIT=2 GITHUB_ACTIONS=true \
+        FORGEJO_TOKEN=made-up GITHUB_TOKEN=made-up X-TOKEN=made-up GITHUB_ENV="$act/env" GITHUB_PATH="$act/path" GITHUB_OUTPUT="$act/output" \
+        GITHUB_STATE="$act/state" GITHUB_STEP_SUMMARY="$act/summary" bash "$w/.forgejo/module-ci.sh" tests made-up-tests) > "$w/out.log" 2>&1 || rc=$?
+    got="$rc $(grep -qF -e "$5" "$w/out.log" && echo text || echo no-text) $(LC_ALL=C sort -u "$BW/$1/seen" 2>/dev/null | grep -vxE '_|PWD|OLDPWD|SHLVL' | tr '\n' ' ')$(sort -u "$w/setpriv.log" | tr '\n' ' ')"
+    expect "$got" "$4 text HOME LANG PATH mode 600 kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1 " "tests step: $2"
+}
+tests_case tests-ok "as the build user, command files closed, no variable of the step, processes ended" 'echo all well' 0 "all well"
+tests_case tests-red "a failed test fails the step" 'exit 3' 1 "the tests failed"
+tests_case tests-env "a changed command file fails the step" 'echo BASH_ENV=/evil >> "$ACT/env"' 1 "command files were changed"
 
 # Root reads upstream-desc and writes desc in OUT after the build: a link the build user left
 # there, or OUT itself replaced by a link, fails the step instead of reaching another file.
@@ -861,9 +883,10 @@ python3 -I - "$ROOT/.forgejo/workflows/module-release.yml" <<'PY' && ok "module-
     || bad "module-release.yml: run.sh step missing, after the build, or given secrets"
 import re, sys
 steps = re.split(r"\n      - name:", open(sys.argv[1]).read())
-test = [i for i, s in enumerate(steps) if "bash src/.forgejo/tests/run.sh" in s]
+test = [i for i, s in enumerate(steps) if "run: bash src/.forgejo/module-ci.sh tests src" in s]
 build = [i for i, s in enumerate(steps) if "module-ci.sh build src" in s]
-sys.exit(0 if len(test) == 1 and build and test[0] < build[0] and "secrets." not in steps[test[0]] else 1)
+direct = [s for s in steps if "src/.forgejo/tests/" in s.split("run:")[-1]]  # as root, beside the token
+sys.exit(0 if len(test) == 1 and build and test[0] < build[0] and "secrets." not in steps[test[0]] and not direct else 1)
 PY
 
 # a tree the daemon walks gets no hard link from the module's own policy: the last rule on
@@ -922,7 +945,8 @@ sys.exit(0 if re.fullmatch(r"  push:\n    branches: \[main\]\n    paths-ignore:\
          and ignored == [".forgejo/releases.json", ".forgejo/update.json"]
          and re.search(r"^    runs-on: kernelsu-ci$", t, re.M)
          and keys.get("group") not in (None, "module-release") and keys.get("cancel-in-progress") == "false"
-         and "bash src/.forgejo/tests/run.sh" in t and "secrets." not in t and "workflow_dispatch" not in t else 1)
+         and "run: bash src/.forgejo/module-ci.sh tests src\n" in t and "src/.forgejo/tests/" not in t
+         and "check_translations.py" not in t and "secrets." not in t and "workflow_dispatch" not in t else 1)
 PY
 python3 -I - "$CK" > "$WF/check-steps.sh" 2> "$WF/check-steps.err" <<'PY' || true
 import re, sys
@@ -962,12 +986,17 @@ else
     bad "check.yml: checkout step: $(tail -n 2 "$WF/check.out" | tr '\n' ' ')"
 fi
 mkdir -p "$WF/check-tree"; ln -sfn "$ROOT" "$WF/check-tree/src"
-if grep -q 'check_translations.py daemon/src/main/res' "$WF/check-static.sh" \
+if grep -q 'bash -n .forgejo/module-ci.sh' "$WF/check-static.sh" \
     && (cd "$WF/check-tree" && sh "$WF/check-static.sh") > "$WF/check-static.out" 2>&1; then
     ok "check.yml: the static step passes on this tree"
 else
     bad "check.yml: static step: $(tail -n 2 "$WF/check-static.out" | tr '\n' ' ')"
 fi
+
+for d in manager daemon; do
+    python3 -I "$ROOT/manager/tools/check_translations.py" "$ROOT/$d/src/main/res" > "$WF/translations.out" 2>&1 \
+        && ok "translations of $d" || bad "translations of $d: $(tail -n 3 "$WF/translations.out" | tr '\n' ' ')"
+done
 
 # release env: an environment entry whose name is no shell identifier stays exported in bash and
 # reaches every child; release mode must drop it. Real: the start block cut from module-ci.sh, then a

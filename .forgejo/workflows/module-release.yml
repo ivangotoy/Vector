@@ -32,8 +32,8 @@ jobs:
           set -eu
           git clone -q --branch main "$SERVER_URL/$REPOSITORY.git" src
           git -C src checkout -q --detach "$BASE_SHA"
-      - name: Offline tests (.forgejo/tests/run.sh, no secrets)
-        run: bash src/.forgejo/tests/run.sh
+      - name: Offline tests (.forgejo/tests/run.sh, no secrets, unprivileged user)
+        run: bash src/.forgejo/module-ci.sh tests src
       - name: Build (no forge token, unprivileged build user)
         env:
           SERVER_URL: ${{ github.server_url }}
